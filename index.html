@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ZJ VIC</title>
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <div id="viewport">
+    <div id="stage">
+      <header id="topbar">
+        <div class="gears" id="gears"></div>
+        <div class="fuel"><span class="fuel-label">FUEL</span><span class="fuel-bar"><i id="fuelFill"></i></span><span id="fuelPct">0%</span></div>
+        <div class="grow"></div>
+        <div class="top-item" id="lockState"></div>
+        <div class="top-item" id="compass">N</div>
+        <div class="top-item" id="clock">--:--</div>
+        <div class="top-item" id="outsideTemp">--°F</div>
+      </header>
+
+      <aside id="warnings"></aside>
+
+      <main id="scene">
+        <canvas id="car"></canvas>
+        <div id="callouts"></div>
+      </main>
+
+      <aside id="info">
+        <div class="card"><span class="k">Drive</span><span class="v" id="driveMode">2WD</span></div>
+        <div class="card"><span class="k">Service in</span><span class="v"><b id="serviceMiles">0</b> mi</span></div>
+        <div class="card"><span class="k">Coolant</span><span class="v"><b id="coolant">0</b>°F</span></div>
+        <div class="card"><span class="k">Battery</span><span class="v"><b id="volts">0</b> V</span></div>
+        <div class="card"><span class="k">Range</span><span class="v"><b id="range">0</b> mi</span></div>
+      </aside>
+    </div>
+  </div>
+
+  <section id="debug">
+    <h2>Simulated vehicle data</h2>
+    <p class="hint">Real data: open the page with <code>?ws=ws://HOST:8765</code> and send the same JSON shape (see <code>src/state.js</code>).</p>
+    <div id="debugControls"></div>
+  </section>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

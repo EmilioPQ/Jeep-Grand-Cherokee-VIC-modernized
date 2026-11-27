@@ -1,0 +1,237 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { createJeep } from './jeep.js';
+import { defaultState, doorLabels, mergeState, connectLiveData } from './state.js';
+
+const params = new URLSearchParams(location.search);
+if (params.get('theme') === 'dark') document.body.classList.add('dark');
+if (params.has('kiosk')) document.body.classList.add('kiosk');
+
+const state = structuredClone(defaultState);
+
+const ICONS = {
+  head: '<path d="M10 6c-4 0-6 3-6 6s2 6 6 6c2 0 3-1 3-3V9c0-2-1-3-3-3z"/><path d="M16 8h5M16 12h5M16 16h5"/>',
+  fog: '<path d="M10 6c-4 0-6 3-6 6s2 6 6 6c2 0 3-1 3-3V9c0-2-1-3-3-3z"/><path d="M16 8l5 1M16 12l5 0M16 16l5-1"/>',
+  seatbelt: '<circle cx="12" cy="5" r="2.2"/><path d="M8 21v-9a4 4 0 0 1 8 0v9"/><path d="M6 11l12 7"/>',
+  engine: '<path d="M5 9h3l1-2h6l1 2h3v8H5z"/><path d="M2 12v3M22 12v3"/>',
+  coolant: '<path d="M9 4h3v10a3.2 3.2 0 1 1-3 0z"/><path d="M15 8h5M15 12h5"/>',
+  washer: '<path d="M3 17c2-7 16-7 18 0z"/><path d="M12 6c-1.5 2-2 3-2 4a2 2 0 0 0 4 0c0-1-.5-2-2-4z"/>',
+  brakeLamp: '<circle cx="12" cy="12" r="4.5"/><path d="M12 10v3M12 15.2v.1"/><path d="M5 7a8 8 0 0 0 0 10M19 7a8 8 0 0 1 0 10"/>',
+  oil: '<path d="M4 11h11l3-3h3l-3 5v4a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2z"/><path d="M8 8h4"/>',
+  lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  unlock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 7.5-2"/>',
+};
+const svg = (name) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>`;
+
+const WARNING_ICONS = [
+  ['head', (s) => s.lights.head || s.lights.high, (s) => (s.lights.high ? 'blue' : 'green')],
+  ['fog', (s) => s.lights.fog, () => 'green'],
+  ['seatbelt', (s) => s.warnings.seatbelt, () => 'red'],
+  ['engine', (s) => s.warnings.engine, () => 'amber'],
+  ['coolant', (s) => s.warnings.coolant, () => 'red'],
+  ['oil', (s) => s.warnings.oil, () => 'red'],
+  ['washer', (s) => s.warnings.washer, () => 'amber'],
+  ['brakeLamp', (s) => s.warnings.brakeLamp, () => 'amber'],
+];
+
+const $ = (id) => document.getElementById(id);
+const warningsEl = $('warnings');
+const warningNodes = WARNING_ICONS.map(([name]) => {
+  const d = document.createElement('div');
+  d.className = 'wicon';
+  d.innerHTML = svg(name);
+  warningsEl.appendChild(d);
+  return d;
+});
+const gearsEl = $('gears');
+const gearNodes = ['P', 'R', 'N', 'D', '3', '2', '1'].map((g) => {
+  const s = document.createElement('span');
+  s.textContent = g;
+  gearsEl.appendChild(s);
+  return s;
+});
+
+const canvas = $('car');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+renderer.shadowMap.enabled = false;
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(24, 1, 0.1, 100);
+camera.position.set(5.6, 2.3, -5.9);
+
+const controls = new OrbitControls(camera, canvas);
+controls.target.set(0, 0.95, 0);
+controls.enableZoom = false;
+controls.enablePan = false;
+controls.enableDamping = true;
+controls.minPolarAngle = THREE.MathUtils.degToRad(62);
+controls.maxPolarAngle = THREE.MathUtils.degToRad(88);
+controls.autoRotate = false;
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0xb8bcc4, 1.25));
+const sun = new THREE.DirectionalLight(0xffffff, 1.9);
+sun.position.set(4, 7, -5);
+scene.add(sun);
+const fill = new THREE.DirectionalLight(0xdbe6ff, 0.6);
+fill.position.set(-5, 3, 4);
+scene.add(fill);
+
+const jeep = createJeep({ color: Number(params.get('color')?.replace('#', '0x') ?? 0xf4f5f7) });
+jeep.root.position.y = 0.02;
+scene.add(jeep.root);
+
+const shadow = new THREE.Mesh(
+  new THREE.PlaneGeometry(7, 3.4),
+  new THREE.MeshBasicMaterial({ map: radialTexture(), transparent: true, depthWrite: false }),
+);
+shadow.rotation.x = -Math.PI / 2;
+shadow.position.y = 0.005;
+scene.add(shadow);
+
+function radialTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const g = c.getContext('2d');
+  const grad = g.createRadialGradient(128, 128, 10, 128, 128, 128);
+  grad.addColorStop(0, 'rgba(0,0,0,.42)');
+  grad.addColorStop(0.55, 'rgba(0,0,0,.16)');
+  grad.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 256, 256);
+  return new THREE.CanvasTexture(c);
+}
+
+function resize() {
+  const r = canvas.parentElement.getBoundingClientRect();
+  const stage = $('stage');
+  const scale = stage.getBoundingClientRect().width / stage.offsetWidth || 1;
+  const w = r.width / scale;
+  const h = r.height / scale;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+
+function fitStage() {
+  const stage = $('stage');
+  const avail = window.innerWidth - (document.body.classList.contains('kiosk') ? 0 : 0);
+  const scale = Math.min(1, avail / 1292);
+  stage.style.transform = `scale(${scale})`;
+  stage.parentElement.style.height = `${400 * scale + (document.body.classList.contains('kiosk') ? 0 : 32)}px`;
+  stage.style.marginBottom = '0';
+  resize();
+}
+window.addEventListener('resize', fitStage);
+
+const calloutsEl = $('callouts');
+const calloutNodes = {};
+for (const key of Object.keys(doorLabels)) {
+  const n = document.createElement('div');
+  n.className = 'callout';
+  n.style.display = 'none';
+  n.innerHTML = `<small>Open</small><b>${doorLabels[key]}</b><div class="stem"></div>`;
+  calloutsEl.appendChild(n);
+  calloutNodes[key] = n;
+}
+
+function render(state) {
+  gearNodes.forEach((n) => n.classList.toggle('on', n.textContent === state.gear));
+  $('fuelFill').style.width = `${state.fuelPct}%`;
+  $('fuelPct').textContent = `${Math.round(state.fuelPct)}%`;
+  document.querySelector('.fuel').classList.toggle('low', state.fuelPct < 12);
+  $('lockState').innerHTML = svg(state.locked ? 'lock' : 'unlock');
+  $('compass').textContent = state.heading;
+  $('outsideTemp').textContent = `${Math.round(state.outsideF)}°F`;
+  $('driveMode').textContent = state.driveMode;
+  $('serviceMiles').textContent = Math.round(state.serviceMiles).toLocaleString();
+  $('coolant').textContent = Math.round(state.coolantF);
+  $('volts').textContent = state.volts.toFixed(1);
+  $('range').textContent = Math.round(state.range);
+  const svc = document.getElementById('serviceMiles').closest('.card');
+  svc.classList.toggle('alert', state.serviceMiles <= 0);
+  WARNING_ICONS.forEach(([, active, color], i) => {
+    const on = active(state);
+    warningNodes[i].className = `wicon${on ? ` on ${color(state)}` : ''}`;
+  });
+  jeep.setState(state);
+}
+
+function updateClock() {
+  const d = new Date();
+  let h = d.getHours() % 12 || 12;
+  const m = String(d.getMinutes()).padStart(2, '0');
+  $('clock').textContent = `${h}:${m}${d.getHours() >= 12 ? 'pm' : 'am'}`;
+}
+setInterval(updateClock, 1000);
+updateClock();
+
+const tmp = new THREE.Vector3();
+function updateCallouts() {
+  const w = renderer.domElement.width / renderer.getPixelRatio();
+  const h = renderer.domElement.height / renderer.getPixelRatio();
+  for (const [key, node] of Object.entries(calloutNodes)) {
+    const open = state.doors[key];
+    node.style.display = open ? 'flex' : 'none';
+    if (!open) continue;
+    tmp.copy(jeep.anchors[key]).project(camera);
+    node.style.left = `${(tmp.x * 0.5 + 0.5) * w}px`;
+    node.style.top = `${(-tmp.y * 0.5 + 0.5) * h - 4}px`;
+  }
+}
+
+const clock = new THREE.Clock();
+function tick() {
+  const dt = Math.min(0.05, clock.getDelta());
+  jeep.update(dt);
+  controls.update();
+  renderer.render(scene, camera);
+  updateCallouts();
+  requestAnimationFrame(tick);
+}
+
+function buildDebug() {
+  const host = $('debugControls');
+  const group = (title, items) => {
+    const fs = document.createElement('fieldset');
+    fs.innerHTML = `<legend>${title}</legend>`;
+    items.forEach(([label, get, set]) => {
+      const l = document.createElement('label');
+      const i = document.createElement('input');
+      i.type = 'checkbox';
+      i.checked = get();
+      i.addEventListener('change', () => { set(i.checked); render(state); });
+      l.append(i, label);
+      fs.appendChild(l);
+    });
+    host.appendChild(fs);
+  };
+  group('Doors', Object.keys(doorLabels).map((k) => [doorLabels[k], () => state.doors[k], (v) => { state.doors[k] = v; }]));
+  group('Lights', [['Headlights', () => state.lights.head, (v) => { state.lights.head = v; }], ['High beams', () => state.lights.high, (v) => { state.lights.high = v; }], ['Fog', () => state.lights.fog, (v) => { state.lights.fog = v; }]]);
+  group('Warnings', Object.keys(state.warnings).map((k) => [k, () => state.warnings[k], (v) => { state.warnings[k] = v; }]));
+  group('Vehicle', [['Locked', () => state.locked, (v) => { state.locked = v; }]]);
+
+  const sel = (title, key, options) => {
+    const fs = document.createElement('fieldset');
+    fs.innerHTML = `<legend>${title}</legend>`;
+    const s = document.createElement('select');
+    options.forEach((o) => { const op = document.createElement('option'); op.textContent = o; s.appendChild(op); });
+    s.value = state[key];
+    s.addEventListener('change', () => { state[key] = s.value; render(state); });
+    fs.appendChild(s);
+    host.appendChild(fs);
+  };
+  sel('Gear', 'gear', ['P', 'R', 'N', 'D', '3', '2', '1']);
+  sel('Drive mode', 'driveMode', ['2WD', '4WD Hi', '4WD Lo', 'Full time', 'Part time']);
+}
+
+window.vic = { state, render: () => render(state), mergeState: (p) => { mergeState(state, p); render(state); } };
+
+if (params.get('ws')) connectLiveData(params.get('ws'), state, () => render(state));
+
+buildDebug();
+render(state);
+fitStage();
+tick();
