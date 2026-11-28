@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { createJeep } from './jeep.js';
+import { createJeep, resolveBodyColor } from './jeep.js';
 import { defaultState, doorLabels, mergeState, connectLiveData } from './state.js';
 
 const params = new URLSearchParams(location.search);
@@ -79,7 +79,7 @@ const fill = new THREE.DirectionalLight(0xdbe6ff, 0.6);
 fill.position.set(-5, 3, 4);
 scene.add(fill);
 
-const jeep = createJeep({ color: Number(params.get('color')?.replace('#', '0x') ?? 0xf4f5f7) });
+const jeep = createJeep({ color: resolveBodyColor(params) });
 jeep.root.position.y = 0.02;
 scene.add(jeep.root);
 

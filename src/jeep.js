@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import modelUrl from './assets/jeep-zj.glb?url';
 
 const HALF_W = 0.89;
 const GLASS = 0x34414f;
@@ -112,7 +114,9 @@ function makeWheel() {
   return g;
 }
 
-export function createJeep({ color = 0xf4f5f7 } = {}) {
+const FACTORY_CREAM = 0xe8e2d2;
+
+function createStandIn({ color = FACTORY_CREAM } = {}) {
   const root = new THREE.Group();
   const mat = bodyMaterial(color);
 
@@ -275,4 +279,315 @@ export function createJeep({ color = 0xf4f5f7 } = {}) {
   }
 
   return { root, anchors, setState, update };
+}
+
+export function resolveBodyColor(params) {
+  const raw = params.get('color');
+  if (raw) {
+    const hex = raw.trim().replace(/^#/, '');
+    if (/^[0-9a-fA-F]{6}$/.test(hex)) return Number.parseInt(hex, 16);
+  }
+  return FACTORY_CREAM;
+}
+
+function paintMaterial(color) {
+  return new THREE.MeshPhysicalMaterial({
+    color,
+    roughness: 0.22,
+    metalness: 0.05,
+    clearcoat: 0.72,
+    clearcoatRoughness: 0.18,
+  });
+}
+
+function claddingMaterial() {
+  return new THREE.MeshStandardMaterial({ color: 0x5a5f64, roughness: 0.74, metalness: 0.08 });
+}
+
+function trimMaterial() {
+  return new THREE.MeshStandardMaterial({ color: 0x141618, roughness: 0.48, metalness: 0.28 });
+}
+
+function tireMaterial() {
+  return new THREE.MeshStandardMaterial({ color: 0x141516, roughness: 0.94, metalness: 0.02 });
+}
+
+function rimMaterial() {
+  return new THREE.MeshStandardMaterial({ color: 0x2a2e32, roughness: 0.4, metalness: 0.62 });
+}
+
+function highlightMaterial() {
+  return new THREE.MeshBasicMaterial({
+    color: 0xe0a100,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+  });
+}
+
+function disposeTree(object) {
+  const materials = new Set();
+  object.traverse((node) => {
+    if (node.geometry) node.geometry.dispose();
+    const mat = node.material;
+    if (!mat) return;
+    (Array.isArray(mat) ? mat : [mat]).forEach((m) => materials.add(m));
+  });
+  materials.forEach((m) => m.dispose());
+}
+
+// Doors, hood and liftgate are molded into `body`, so open and ajar states
+// are highlights sitting just off the shell rather than separate parts.
+function addHighlights(model) {
+  const panels = {};
+  const mark = (key, mesh, anchor) => {
+    model.add(mesh);
+    const pin = new THREE.Object3D();
+    pin.position.copy(anchor);
+    model.add(pin);
+    panels[key] = { mesh, pin };
+  };
+  const door = (w, h) => new THREE.PlaneGeometry(w, h);
+  const side = new THREE.Euler(0, Math.PI / 2, 0);
+  mark('fl', placed(door(1.85, 2.25), new THREE.Vector3(-2.7, 2.72, 3.15), side), new THREE.Vector3(-3.4, 4.5, 3.15));
+  mark('fr', placed(door(1.85, 2.25), new THREE.Vector3(2.7, 2.72, 3.15), side), new THREE.Vector3(3.4, 4.5, 3.15));
+  mark('rl', placed(door(1.75, 2.2), new THREE.Vector3(-2.7, 2.72, -0.75), side), new THREE.Vector3(-3.4, 4.5, -0.75));
+  mark('rr', placed(door(1.75, 2.2), new THREE.Vector3(2.7, 2.72, -0.75), side), new THREE.Vector3(3.4, 4.5, -0.75));
+  mark('hood', placed(new THREE.BoxGeometry(2.9, 0.16, 2.3), new THREE.Vector3(0, 3.22, 4.35), new THREE.Euler(0, 0, 0)), new THREE.Vector3(0, 4.05, 4.6));
+  mark('liftgate', placed(new THREE.BoxGeometry(3.3, 2.35, 0.18), new THREE.Vector3(0, 3.15, -5.82), new THREE.Euler(0, 0, 0)), new THREE.Vector3(0, 4.7, -6.2));
+
+  const lampMat = new THREE.MeshStandardMaterial({ color: 0x2a2c30, emissive: 0x000000, roughness: 0.25 });
+  for (const x of [-1.55, 1.55]) {
+    const lamp = new THREE.Mesh(new THREE.CircleGeometry(0.4, 18), lampMat);
+    lamp.position.set(x, 2.22, 6.02);
+    model.add(lamp);
+  }
+  const fogMat = new THREE.MeshStandardMaterial({ color: 0x2a2c30, emissive: 0x000000, roughness: 0.3 });
+  for (const x of [-1.95, 1.95]) {
+    const fog = new THREE.Mesh(new THREE.CircleGeometry(0.18, 14), fogMat);
+    fog.position.set(x, 1.35, 5.88);
+    model.add(fog);
+  }
+  return { panels, lampMat, fogMat };
+}
+
+function placed(geo, position, rotation) {
+  const mesh = new THREE.Mesh(geo, highlightMaterial());
+  mesh.position.copy(position);
+  mesh.rotation.copy(rotation);
+  mesh.visible = false;
+  mesh.renderOrder = 2;
+  return mesh;
+}
+
+function fitModel(model) {
+  const size = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3());
+  const length = Math.max(size.z, 0.001);
+  model.scale.setScalar(4.5 / length);
+  model.rotation.y = Math.PI / 2;
+}
+
+function trianglesOf(geometry, pick) {
+  const src = geometry.attributes.position;
+  const index = geometry.index;
+  const count = index ? index.count / 3 : src.count / 3;
+  const chosen = [];
+  for (let t = 0; t < count; t++) {
+    let x = 0, y = 0, z = 0;
+    const verts = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+    for (let k = 0; k < 3; k++) {
+      const vi = index ? index.getX(t * 3 + k) : t * 3 + k;
+      const px = src.getX(vi);
+      const py = src.getY(vi);
+      const pz = src.getZ(vi);
+      verts[k * 3] = px;
+      verts[k * 3 + 1] = py;
+      verts[k * 3 + 2] = pz;
+      x += px; y += py; z += pz;
+    }
+    if (pick(x / 3, y / 3, z / 3)) chosen.push(verts);
+  }
+  if (!chosen.length) return null;
+  const positions = new Float32Array(chosen.length * 9);
+  chosen.forEach((v, i) => positions.set(v, i * 9));
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function replaceWithParts(mesh, parts) {
+  const parent = mesh.parent;
+  parent.remove(mesh);
+  mesh.geometry.dispose();
+  if (mesh.material && mesh.material.dispose) mesh.material.dispose();
+  for (const [name, geo, material] of parts) {
+    if (!geo) continue;
+    const part = new THREE.Mesh(geo, material);
+    part.name = name;
+    parent.add(part);
+  }
+}
+
+function splitBody(mesh, paint, cladding, trim) {
+  const box = new THREE.Box3().setFromObject(mesh);
+  const yCut = box.min.y + (box.max.y - box.min.y) * 0.27;
+  const flareY = box.min.y + (box.max.y - box.min.y) * 0.42;
+  const wheels = [];
+  mesh.parent.traverse((node) => {
+    if (node.isMesh && /^wheel_/.test(node.name)) {
+      const b = new THREE.Box3().setFromObject(node);
+      wheels.push({ x: (b.min.x + b.max.x) / 2, z: (b.min.z + b.max.z) / 2 });
+    }
+  });
+  const nearWheel = (x, y, z) => wheels.some((w) => y < flareY && Math.hypot(x - w.x, z - w.z) < 1.5);
+  const isTrim = (x, y, z) => z > box.max.z - 0.62 && y > yCut - 0.25 && y < yCut + 1.05 && Math.abs(x) < 1.05;
+  const paintGeo = trianglesOf(mesh.geometry, (x, y, z) => !isTrim(x, y, z) && y >= yCut && !nearWheel(x, y, z));
+  const cladGeo = trianglesOf(mesh.geometry, (x, y, z) => !isTrim(x, y, z) && (y < yCut || nearWheel(x, y, z)));
+  const trimGeo = trianglesOf(mesh.geometry, isTrim);
+  replaceWithParts(mesh, [['body', paintGeo, paint], ['cladding', cladGeo, cladding], ['trim', trimGeo, trim]]);
+  return box;
+}
+
+function splitWheel(mesh, tire, rim) {
+  const box = new THREE.Box3().setFromObject(mesh);
+  const cy = (box.min.y + box.max.y) / 2;
+  const cz = (box.min.z + box.max.z) / 2;
+  const radius = Math.max(box.max.y - box.min.y, box.max.z - box.min.z) / 2;
+  const tireR = radius * 0.68;
+  const rimGeo = trianglesOf(mesh.geometry, (x, y, z) => Math.hypot(y - cy, z - cz) < tireR);
+  const tireGeo = trianglesOf(mesh.geometry, (x, y, z) => Math.hypot(y - cy, z - cz) >= tireR);
+  replaceWithParts(mesh, [[mesh.name, tireGeo, tire], [`${mesh.name}_rim`, rimGeo, rim]]);
+}
+
+function addBullBar(model, bodyBox) {
+  const metal = new THREE.MeshStandardMaterial({ color: 0x1a1c1f, roughness: 0.38, metalness: 0.62 });
+  const z = bodyBox.max.z + 0.18;
+  const y0 = bodyBox.min.y;
+  const span = bodyBox.max.y - bodyBox.min.y;
+  const bar = new THREE.Group();
+  bar.name = 'bullbar';
+  const tube = (len, radius, position, rotation) => {
+    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, len, 14), metal);
+    mesh.position.copy(position);
+    if (rotation) mesh.rotation.copy(rotation);
+    bar.add(mesh);
+  };
+  const alongX = new THREE.Euler(0, 0, Math.PI / 2);
+  tube(3.5, 0.085, new THREE.Vector3(0, y0 + span * 0.3, z), alongX);
+  tube(2.7, 0.065, new THREE.Vector3(0, y0 + span * 0.14, z - 0.02), alongX);
+  for (const x of [-1.2, 1.2]) {
+    tube(0.78, 0.06, new THREE.Vector3(x, y0 + span * 0.22, z - 0.01));
+  }
+  for (const x of [-1.7, 1.7]) {
+    tube(0.55, 0.055, new THREE.Vector3(x, y0 + span * 0.2, z - 0.08), new THREE.Euler(0.55, 0, 0));
+  }
+  model.add(bar);
+}
+
+function addGrille(model, bodyBox) {
+  const black = new THREE.MeshStandardMaterial({ color: 0x101214, roughness: 0.46, metalness: 0.35 });
+  const span = bodyBox.max.y - bodyBox.min.y;
+  const y = bodyBox.min.y + span * 0.48;
+  const z = bodyBox.max.z + 0.08;
+  const plate = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.62, 0.05), black);
+  plate.position.set(0, y, z);
+  model.add(plate);
+  for (let i = 0; i < 7; i++) {
+    const slot = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.46, 0.06), black);
+    slot.position.set(-0.48 + i * 0.16, y, z + 0.02);
+    model.add(slot);
+  }
+}
+
+async function loadScannedJeep({ color }) {
+  const gltf = await new GLTFLoader().loadAsync(modelUrl);
+  const model = gltf.scene;
+  const paint = paintMaterial(color);
+  const cladding = claddingMaterial();
+  const trim = trimMaterial();
+  const tire = tireMaterial();
+  const rim = rimMaterial();
+  const meshes = [];
+  model.traverse((node) => { if (node.isMesh) meshes.push(node); });
+  let bodyBox = new THREE.Box3();
+  for (const mesh of meshes) {
+    const name = mesh.name || mesh.parent?.name || '';
+    if (name === 'body') bodyBox = splitBody(mesh, paint, cladding, trim);
+    else if (/^wheel_/.test(name)) splitWheel(mesh, tire, rim);
+  }
+  addBullBar(model, bodyBox);
+  addGrille(model, bodyBox);
+  const { panels, lampMat, fogMat } = addHighlights(model);
+  fitModel(model);
+
+  const keys = ['fl', 'fr', 'rl', 'rr', 'hood', 'liftgate'];
+  const target = {};
+  const current = {};
+  keys.forEach((k) => { target[k] = 0; current[k] = 0; });
+  const anchors = {};
+  keys.concat('lock').forEach((k) => { anchors[k] = new THREE.Vector3(); });
+  const lockPin = new THREE.Object3D();
+  lockPin.position.set(0, 5.15, 0.2);
+  model.add(lockPin);
+
+  function setState(state) {
+    for (const k of keys) target[k] = state.doors[k] ? 1 : 0;
+    const on = state.lights.head || state.lights.high;
+    lampMat.emissive.setHex(on ? 0xffe7a3 : 0x000000);
+    lampMat.emissiveIntensity = state.lights.high ? 2.2 : on ? 1.25 : 0;
+    lampMat.color.setHex(on ? 0xfff4d2 : 0x2a2c30);
+    const fogOn = state.lights.fog;
+    fogMat.emissive.setHex(fogOn ? 0xffe7a3 : 0x000000);
+    fogMat.emissiveIntensity = fogOn ? 0.9 : 0;
+    fogMat.color.setHex(fogOn ? 0xfff4d2 : 0x2a2c30);
+  }
+
+  function update(dt) {
+    const k = 1 - Math.exp(-dt * 7);
+    for (const key of keys) {
+      current[key] += (target[key] - current[key]) * k;
+      const v = current[key];
+      const mesh = panels[key].mesh;
+      mesh.visible = v > 0.03;
+      mesh.material.opacity = 0.12 + 0.5 * v;
+    }
+    model.updateWorldMatrix(true, true);
+    for (const key of keys) panels[key].pin.getWorldPosition(anchors[key]);
+    lockPin.getWorldPosition(anchors.lock);
+  }
+
+  return { root: model, anchors, setState, update };
+}
+
+export function createJeep(options = {}) {
+  const standin = createStandIn(options);
+  const holder = new THREE.Group();
+  holder.add(standin.root);
+  let active = standin;
+  const api = {
+    root: holder,
+    state: null,
+    get anchors() { return active.anchors; },
+    setState(state) {
+      api.state = state;
+      active.setState(state);
+    },
+    update(dt) { active.update(dt); },
+  };
+
+  loadScannedJeep(options).then((real) => {
+    holder.remove(standin.root);
+    disposeTree(standin.root);
+    holder.add(real.root);
+    active = real;
+    if (api.state) real.setState(api.state);
+  }).catch((err) => {
+    console.warn('ZJ model failed to load; showing the stand-in.', err);
+  });
+
+  return api;
 }
