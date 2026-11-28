@@ -556,31 +556,6 @@ function splitWheel(mesh, tire, rim) {
   replaceWithParts(mesh, [[mesh.name, tireGeo, tire], [`${mesh.name}_rim`, rimGeo, rim]]);
 }
 
-function addBullBar(model, bodyBox) {
-  const metal = solid(new THREE.MeshStandardMaterial({ color: 0x1a1c1f, roughness: 0.62, metalness: 0.15 }));
-  const z = bodyBox.max.z + 0.18;
-  const y0 = bodyBox.min.y;
-  const span = bodyBox.max.y - bodyBox.min.y;
-  const bar = new THREE.Group();
-  bar.name = 'bullbar';
-  const tube = (len, radius, position, rotation) => {
-    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, len, 14), metal);
-    mesh.position.copy(position);
-    if (rotation) mesh.rotation.copy(rotation);
-    bar.add(mesh);
-  };
-  const alongX = new THREE.Euler(0, 0, Math.PI / 2);
-  tube(3.5, 0.085, new THREE.Vector3(0, y0 + span * 0.3, z), alongX);
-  tube(2.7, 0.065, new THREE.Vector3(0, y0 + span * 0.14, z - 0.02), alongX);
-  for (const x of [-1.2, 1.2]) {
-    tube(0.78, 0.06, new THREE.Vector3(x, y0 + span * 0.22, z - 0.01));
-  }
-  for (const x of [-1.7, 1.7]) {
-    tube(0.55, 0.055, new THREE.Vector3(x, y0 + span * 0.2, z - 0.08), new THREE.Euler(0.55, 0, 0));
-  }
-  model.add(bar);
-}
-
 async function loadScannedJeep({ color }) {
   const gltf = await new GLTFLoader().loadAsync(modelUrl);
   const model = gltf.scene;
@@ -589,13 +564,11 @@ async function loadScannedJeep({ color }) {
   const rim = rimMaterial();
   const meshes = [];
   model.traverse((node) => { if (node.isMesh) meshes.push(node); });
-  let bodyBox = new THREE.Box3();
   for (const mesh of meshes) {
     const name = mesh.name || mesh.parent?.name || '';
-    if (name === 'body') bodyBox = paintBody(mesh, paint);
+    if (name === 'body') paintBody(mesh, paint);
     else if (/^wheel_/.test(name)) splitWheel(mesh, tire, rim);
   }
-  addBullBar(model, bodyBox);
   const { panels, lampMat, fogMat } = addHighlights(model);
   fitModel(model);
 
