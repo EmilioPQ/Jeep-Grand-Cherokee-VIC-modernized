@@ -114,9 +114,9 @@ function makeWheel() {
   return g;
 }
 
-const FACTORY_CREAM = 0xe8e2d2;
+const FACTORY_GRAY = 0x8f959b;
 
-function createStandIn({ color = FACTORY_CREAM } = {}) {
+function createStandIn({ color = FACTORY_GRAY } = {}) {
   const root = new THREE.Group();
   const mat = bodyMaterial(color);
 
@@ -287,7 +287,7 @@ export function resolveBodyColor(params) {
     const hex = raw.trim().replace(/^#/, '');
     if (/^[0-9a-fA-F]{6}$/.test(hex)) return Number.parseInt(hex, 16);
   }
-  return FACTORY_CREAM;
+  return FACTORY_GRAY;
 }
 
 function solid(material) {
@@ -301,22 +301,12 @@ function solid(material) {
 }
 
 function paintMaterial(color) {
-  return solid(new THREE.MeshPhysicalMaterial({
+  return solid(new THREE.MeshStandardMaterial({
     color,
-    roughness: 0.26,
+    roughness: 0.78,
     metalness: 0.02,
-    clearcoat: 0.65,
-    clearcoatRoughness: 0.22,
-    envMapIntensity: 0.85,
+    envMapIntensity: 0.28,
   }));
-}
-
-function claddingMaterial() {
-  return solid(new THREE.MeshStandardMaterial({ color: 0x4e545a, roughness: 0.78, metalness: 0.04, envMapIntensity: 0.25 }));
-}
-
-function trimMaterial() {
-  return solid(new THREE.MeshStandardMaterial({ color: 0x121416, roughness: 0.42, metalness: 0.35, envMapIntensity: 0.4 }));
 }
 
 function tireMaterial() {
@@ -511,31 +501,10 @@ function replaceWithParts(mesh, parts) {
   }
 }
 
-function splitBody(mesh, paint, cladding, trim) {
+function paintBody(mesh, paint) {
   const box = new THREE.Box3().setFromObject(mesh);
-  const span = box.max.y - box.min.y;
-  // Gray stays under the doors: rockers, bumper faces, and the flare lip.
-  const rocker = box.min.y + span * 0.125;
-  const bumperTop = box.min.y + span * 0.30;
-  const wheels = [];
-  mesh.parent.traverse((node) => {
-    if (node.isMesh && /^wheel_/.test(node.name)) {
-      const b = new THREE.Box3().setFromObject(node);
-      const r = Math.max(b.max.y - b.min.y, b.max.z - b.min.z) / 2;
-      wheels.push({ x: (b.min.x + b.max.x) / 2, y: (b.min.y + b.max.y) / 2, z: (b.min.z + b.max.z) / 2, r });
-    }
-  });
-  const flare = (x, y, z) => wheels.some((w) => {
-    const d = Math.hypot(x - w.x, z - w.z);
-    return d > w.r * 0.82 && d < w.r * 1.18 && y < w.y + w.r * 0.72 && y > w.y - w.r * 0.15;
-  });
-  const isBumper = (y, z) => Math.abs(z) > box.max.z - 0.9 && y < bumperTop;
-  const isTrim = (x, y, z) => z > box.max.z - 0.7 && y > rocker && y < rocker + span * 0.22 && Math.abs(x) < 0.95;
-  const isClad = (x, y, z) => !isTrim(x, y, z) && (y < rocker || isBumper(y, z) || flare(x, y, z));
-  const paintGeo = trianglesOf(mesh.geometry, (x, y, z) => !isTrim(x, y, z) && !isClad(x, y, z));
-  const cladGeo = trianglesOf(mesh.geometry, isClad);
-  const trimGeo = trianglesOf(mesh.geometry, isTrim);
-  replaceWithParts(mesh, [['body', paintGeo, paint], ['cladding', cladGeo, cladding], ['trim', trimGeo, trim]]);
+  const geo = trianglesOf(mesh.geometry, () => true);
+  replaceWithParts(mesh, [['body', geo, paint]]);
   return box;
 }
 
@@ -575,27 +544,10 @@ function addBullBar(model, bodyBox) {
   model.add(bar);
 }
 
-function addGrille(model, bodyBox) {
-  const black = solid(new THREE.MeshStandardMaterial({ color: 0x101214, roughness: 0.46, metalness: 0.35, envMapIntensity: 0.35 }));
-  const span = bodyBox.max.y - bodyBox.min.y;
-  const y = bodyBox.min.y + span * 0.48;
-  const z = bodyBox.max.z + 0.08;
-  const plate = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.62, 0.05), black);
-  plate.position.set(0, y, z);
-  model.add(plate);
-  for (let i = 0; i < 7; i++) {
-    const slot = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.46, 0.06), black);
-    slot.position.set(-0.48 + i * 0.16, y, z + 0.02);
-    model.add(slot);
-  }
-}
-
 async function loadScannedJeep({ color }) {
   const gltf = await new GLTFLoader().loadAsync(modelUrl);
   const model = gltf.scene;
   const paint = paintMaterial(color);
-  const cladding = claddingMaterial();
-  const trim = trimMaterial();
   const tire = tireMaterial();
   const rim = rimMaterial();
   const meshes = [];
@@ -603,11 +555,10 @@ async function loadScannedJeep({ color }) {
   let bodyBox = new THREE.Box3();
   for (const mesh of meshes) {
     const name = mesh.name || mesh.parent?.name || '';
-    if (name === 'body') bodyBox = splitBody(mesh, paint, cladding, trim);
+    if (name === 'body') bodyBox = paintBody(mesh, paint);
     else if (/^wheel_/.test(name)) splitWheel(mesh, tire, rim);
   }
   addBullBar(model, bodyBox);
-  addGrille(model, bodyBox);
   const { panels, lampMat, fogMat } = addHighlights(model);
   fitModel(model);
 

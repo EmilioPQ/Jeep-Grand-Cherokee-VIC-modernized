@@ -54,8 +54,8 @@ const gearNodes = ['P', 'R', 'N', 'D', '3', '2', '1'].map((g) => {
 
 const canvas = $('car');
 const darkTheme = document.body.classList.contains('dark');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, preserveDrawingBuffer: true });
-renderer.setClearColor(darkTheme ? 0x14171c : 0xf7f8fa, 1);
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, premultipliedAlpha: false, preserveDrawingBuffer: true });
+renderer.setClearColor(0x000000, 0);
 renderer.setPixelRatio(Math.min(1.5, window.devicePixelRatio || 1));
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = darkTheme ? 0.92 : 0.98;
