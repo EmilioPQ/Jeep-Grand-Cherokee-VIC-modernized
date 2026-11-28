@@ -303,18 +303,17 @@ function solid(material) {
 function paintMaterial(color) {
   return solid(new THREE.MeshStandardMaterial({
     color,
-    roughness: 0.78,
-    metalness: 0.02,
-    envMapIntensity: 0.28,
+    roughness: 0.86,
+    metalness: 0,
   }));
 }
 
 function tireMaterial() {
-  return solid(new THREE.MeshStandardMaterial({ color: 0x141516, roughness: 0.95, metalness: 0, envMapIntensity: 0.15 }));
+  return solid(new THREE.MeshStandardMaterial({ color: 0x141516, roughness: 0.96, metalness: 0 }));
 }
 
 function rimMaterial() {
-  return solid(new THREE.MeshStandardMaterial({ color: 0x2a2e32, roughness: 0.38, metalness: 0.7, envMapIntensity: 0.55 }));
+  return solid(new THREE.MeshStandardMaterial({ color: 0x23262a, roughness: 0.72, metalness: 0.08 }));
 }
 
 function highlightMaterial() {
@@ -520,7 +519,7 @@ function splitWheel(mesh, tire, rim) {
 }
 
 function addBullBar(model, bodyBox) {
-  const metal = solid(new THREE.MeshStandardMaterial({ color: 0x1a1c1f, roughness: 0.38, metalness: 0.62, envMapIntensity: 0.45 }));
+  const metal = solid(new THREE.MeshStandardMaterial({ color: 0x1a1c1f, roughness: 0.62, metalness: 0.15 }));
   const z = bodyBox.max.z + 0.18;
   const y0 = bodyBox.min.y;
   const span = bodyBox.max.y - bodyBox.min.y;
