@@ -308,12 +308,18 @@ function paintMaterial(color) {
   }));
 }
 
+function wheelMaterial(color) {
+  const material = solid(new THREE.MeshStandardMaterial({ color, roughness: 1, metalness: 0 }));
+  material.side = THREE.DoubleSide;
+  return material;
+}
+
 function tireMaterial() {
-  return solid(new THREE.MeshStandardMaterial({ color: 0x141516, roughness: 0.96, metalness: 0 }));
+  return wheelMaterial(0x141516);
 }
 
 function rimMaterial() {
-  return solid(new THREE.MeshStandardMaterial({ color: 0x23262a, roughness: 0.72, metalness: 0.08 }));
+  return wheelMaterial(0x2a2e32);
 }
 
 function highlightMaterial() {
@@ -507,14 +513,46 @@ function paintBody(mesh, paint) {
   return box;
 }
 
+function extractWheel(geometry, pick) {
+  const pos = geometry.attributes.position;
+  const index = geometry.index;
+  const triCount = index ? index.count / 3 : pos.count / 3;
+  const map = new Map();
+  const positions = [];
+  const indices = [];
+  const use = (vi) => {
+    let id = map.get(vi);
+    if (id === undefined) {
+      id = positions.length / 3;
+      map.set(vi, id);
+      positions.push(pos.getX(vi), pos.getY(vi), pos.getZ(vi));
+    }
+    return id;
+  };
+  for (let t = 0; t < triCount; t++) {
+    const ids = [0, 1, 2].map((k) => (index ? index.getX(t * 3 + k) : t * 3 + k));
+    const x = (pos.getX(ids[0]) + pos.getX(ids[1]) + pos.getX(ids[2])) / 3;
+    const y = (pos.getY(ids[0]) + pos.getY(ids[1]) + pos.getY(ids[2])) / 3;
+    const z = (pos.getZ(ids[0]) + pos.getZ(ids[1]) + pos.getZ(ids[2])) / 3;
+    if (!pick(x, y, z)) continue;
+    indices.push(use(ids[0]), use(ids[1]), use(ids[2]));
+  }
+  if (!indices.length) return null;
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
 function splitWheel(mesh, tire, rim) {
   const box = new THREE.Box3().setFromObject(mesh);
   const cy = (box.min.y + box.max.y) / 2;
   const cz = (box.min.z + box.max.z) / 2;
   const radius = Math.max(box.max.y - box.min.y, box.max.z - box.min.z) / 2;
   const tireR = radius * 0.68;
-  const rimGeo = trianglesOf(mesh.geometry, (x, y, z) => Math.hypot(y - cy, z - cz) < tireR, 82);
-  const tireGeo = trianglesOf(mesh.geometry, (x, y, z) => Math.hypot(y - cy, z - cz) >= tireR, 82);
+  const rimGeo = extractWheel(mesh.geometry, (x, y, z) => Math.hypot(y - cy, z - cz) < tireR);
+  const tireGeo = extractWheel(mesh.geometry, (x, y, z) => Math.hypot(y - cy, z - cz) >= tireR);
   replaceWithParts(mesh, [[mesh.name, tireGeo, tire], [`${mesh.name}_rim`, rimGeo, rim]]);
 }
 
