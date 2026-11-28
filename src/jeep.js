@@ -290,30 +290,41 @@ export function resolveBodyColor(params) {
   return FACTORY_CREAM;
 }
 
+function solid(material) {
+  material.transparent = false;
+  material.opacity = 1;
+  material.depthWrite = true;
+  material.depthTest = true;
+  material.side = THREE.FrontSide;
+  material.alphaTest = 0;
+  return material;
+}
+
 function paintMaterial(color) {
-  return new THREE.MeshPhysicalMaterial({
+  return solid(new THREE.MeshPhysicalMaterial({
     color,
-    roughness: 0.22,
-    metalness: 0.05,
-    clearcoat: 0.72,
-    clearcoatRoughness: 0.18,
-  });
+    roughness: 0.26,
+    metalness: 0.02,
+    clearcoat: 0.65,
+    clearcoatRoughness: 0.22,
+    envMapIntensity: 0.85,
+  }));
 }
 
 function claddingMaterial() {
-  return new THREE.MeshStandardMaterial({ color: 0x5a5f64, roughness: 0.74, metalness: 0.08 });
+  return solid(new THREE.MeshStandardMaterial({ color: 0x4e545a, roughness: 0.78, metalness: 0.04, envMapIntensity: 0.25 }));
 }
 
 function trimMaterial() {
-  return new THREE.MeshStandardMaterial({ color: 0x141618, roughness: 0.48, metalness: 0.28 });
+  return solid(new THREE.MeshStandardMaterial({ color: 0x121416, roughness: 0.42, metalness: 0.35, envMapIntensity: 0.4 }));
 }
 
 function tireMaterial() {
-  return new THREE.MeshStandardMaterial({ color: 0x141516, roughness: 0.94, metalness: 0.02 });
+  return solid(new THREE.MeshStandardMaterial({ color: 0x141516, roughness: 0.95, metalness: 0, envMapIntensity: 0.15 }));
 }
 
 function rimMaterial() {
-  return new THREE.MeshStandardMaterial({ color: 0x2a2e32, roughness: 0.4, metalness: 0.62 });
+  return solid(new THREE.MeshStandardMaterial({ color: 0x2a2e32, roughness: 0.38, metalness: 0.7, envMapIntensity: 0.55 }));
 }
 
 function highlightMaterial() {
@@ -390,32 +401,100 @@ function fitModel(model) {
   model.rotation.y = Math.PI / 2;
 }
 
-function trianglesOf(geometry, pick) {
-  const src = geometry.attributes.position;
+const prepared = new WeakMap();
+
+// STL shells come in with random winding and no normals. Point every face
+// outward, then smooth only across edges shallower than the crease so panel
+// gaps stay sharp and the body does not look faceted or glassy.
+function prepareMesh(geometry, creaseDeg = 38) {
+  const key = creaseDeg;
+  let byAngle = prepared.get(geometry);
+  if (!byAngle) { byAngle = new Map(); prepared.set(geometry, byAngle); }
+  const cached = byAngle.get(key);
+  if (cached) return cached;
+  const CREASE = Math.cos(THREE.MathUtils.degToRad(creaseDeg));
+  const pos = geometry.attributes.position;
   const index = geometry.index;
-  const count = index ? index.count / 3 : src.count / 3;
-  const chosen = [];
-  for (let t = 0; t < count; t++) {
-    let x = 0, y = 0, z = 0;
-    const verts = [0, 0, 0, 0, 0, 0, 0, 0, 0];
-    for (let k = 0; k < 3; k++) {
-      const vi = index ? index.getX(t * 3 + k) : t * 3 + k;
-      const px = src.getX(vi);
-      const py = src.getY(vi);
-      const pz = src.getZ(vi);
-      verts[k * 3] = px;
-      verts[k * 3 + 1] = py;
-      verts[k * 3 + 2] = pz;
-      x += px; y += py; z += pz;
+  const triCount = index ? index.count / 3 : pos.count / 3;
+  const vertCount = pos.count;
+  const triAt = (t, k) => (index ? index.getX(t * 3 + k) : t * 3 + k);
+  let cx = 0, cy = 0, cz = 0;
+  for (let i = 0; i < vertCount; i++) { cx += pos.getX(i); cy += pos.getY(i); cz += pos.getZ(i); }
+  cx /= vertCount; cy /= vertCount; cz /= vertCount;
+  const faceN = new Float32Array(triCount * 3);
+  const flip = new Uint8Array(triCount);
+  const a = new THREE.Vector3();
+  const b = new THREE.Vector3();
+  const c = new THREE.Vector3();
+  const n = new THREE.Vector3();
+  const mid = new THREE.Vector3();
+  for (let t = 0; t < triCount; t++) {
+    a.fromBufferAttribute(pos, triAt(t, 0));
+    b.fromBufferAttribute(pos, triAt(t, 1));
+    c.fromBufferAttribute(pos, triAt(t, 2));
+    n.subVectors(b, a).cross(c.clone().sub(a));
+    if (n.lengthSq() > 1e-12) n.normalize();
+    mid.copy(a).add(b).add(c).multiplyScalar(1 / 3);
+    if (n.dot(mid.set(mid.x - cx, mid.y - cy, mid.z - cz)) < 0) {
+      flip[t] = 1;
+      n.negate();
     }
-    if (pick(x / 3, y / 3, z / 3)) chosen.push(verts);
+    faceN[t * 3] = n.x; faceN[t * 3 + 1] = n.y; faceN[t * 3 + 2] = n.z;
   }
-  if (!chosen.length) return null;
-  const positions = new Float32Array(chosen.length * 9);
-  chosen.forEach((v, i) => positions.set(v, i * 9));
+  const facesOf = Array.from({ length: vertCount }, () => []);
+  for (let t = 0; t < triCount; t++) {
+    facesOf[triAt(t, 0)].push(t);
+    facesOf[triAt(t, 1)].push(t);
+    facesOf[triAt(t, 2)].push(t);
+  }
+  const cornerN = new Float32Array(triCount * 9);
+  const acc = new THREE.Vector3();
+  const seed = new THREE.Vector3();
+  const fn = new THREE.Vector3();
+  for (let t = 0; t < triCount; t++) {
+    seed.set(faceN[t * 3], faceN[t * 3 + 1], faceN[t * 3 + 2]);
+    for (let k = 0; k < 3; k++) {
+      acc.set(0, 0, 0);
+      for (const f of facesOf[triAt(t, k)]) {
+        fn.set(faceN[f * 3], faceN[f * 3 + 1], faceN[f * 3 + 2]);
+        if (fn.dot(seed) >= CREASE) acc.add(fn);
+      }
+      if (acc.lengthSq() < 1e-10) acc.copy(seed);
+      else acc.normalize();
+      const o = (t * 3 + k) * 3;
+      cornerN[o] = acc.x; cornerN[o + 1] = acc.y; cornerN[o + 2] = acc.z;
+    }
+  }
+  const result = { pos, triAt, triCount, flip, cornerN };
+  byAngle.set(key, result);
+  return result;
+}
+
+function trianglesOf(geometry, pick, creaseDeg = 38) {
+  const prep = prepareMesh(geometry, creaseDeg);
+  const { pos, triAt, triCount, flip, cornerN } = prep;
+  const positions = [];
+  const normals = [];
+  for (let t = 0; t < triCount; t++) {
+    const verts = [0, 1, 2].map((k) => {
+      const vi = triAt(t, k);
+      return [pos.getX(vi), pos.getY(vi), pos.getZ(vi)];
+    });
+    const x = (verts[0][0] + verts[1][0] + verts[2][0]) / 3;
+    const y = (verts[0][1] + verts[1][1] + verts[2][1]) / 3;
+    const z = (verts[0][2] + verts[1][2] + verts[2][2]) / 3;
+    if (!pick(x, y, z)) continue;
+    const order = flip[t] ? [0, 2, 1] : [0, 1, 2];
+    for (const k of order) {
+      positions.push(verts[k][0], verts[k][1], verts[k][2]);
+      const o = (t * 3 + k) * 3;
+      normals.push(cornerN[o], cornerN[o + 1], cornerN[o + 2]);
+    }
+  }
+  if (!positions.length) return null;
   const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  geo.computeVertexNormals();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
   return geo;
 }
 
@@ -434,19 +513,27 @@ function replaceWithParts(mesh, parts) {
 
 function splitBody(mesh, paint, cladding, trim) {
   const box = new THREE.Box3().setFromObject(mesh);
-  const yCut = box.min.y + (box.max.y - box.min.y) * 0.27;
-  const flareY = box.min.y + (box.max.y - box.min.y) * 0.42;
+  const span = box.max.y - box.min.y;
+  // Gray stays under the doors: rockers, bumper faces, and the flare lip.
+  const rocker = box.min.y + span * 0.125;
+  const bumperTop = box.min.y + span * 0.30;
   const wheels = [];
   mesh.parent.traverse((node) => {
     if (node.isMesh && /^wheel_/.test(node.name)) {
       const b = new THREE.Box3().setFromObject(node);
-      wheels.push({ x: (b.min.x + b.max.x) / 2, z: (b.min.z + b.max.z) / 2 });
+      const r = Math.max(b.max.y - b.min.y, b.max.z - b.min.z) / 2;
+      wheels.push({ x: (b.min.x + b.max.x) / 2, y: (b.min.y + b.max.y) / 2, z: (b.min.z + b.max.z) / 2, r });
     }
   });
-  const nearWheel = (x, y, z) => wheels.some((w) => y < flareY && Math.hypot(x - w.x, z - w.z) < 1.5);
-  const isTrim = (x, y, z) => z > box.max.z - 0.62 && y > yCut - 0.25 && y < yCut + 1.05 && Math.abs(x) < 1.05;
-  const paintGeo = trianglesOf(mesh.geometry, (x, y, z) => !isTrim(x, y, z) && y >= yCut && !nearWheel(x, y, z));
-  const cladGeo = trianglesOf(mesh.geometry, (x, y, z) => !isTrim(x, y, z) && (y < yCut || nearWheel(x, y, z)));
+  const flare = (x, y, z) => wheels.some((w) => {
+    const d = Math.hypot(x - w.x, z - w.z);
+    return d > w.r * 0.82 && d < w.r * 1.18 && y < w.y + w.r * 0.72 && y > w.y - w.r * 0.15;
+  });
+  const isBumper = (y, z) => Math.abs(z) > box.max.z - 0.9 && y < bumperTop;
+  const isTrim = (x, y, z) => z > box.max.z - 0.7 && y > rocker && y < rocker + span * 0.22 && Math.abs(x) < 0.95;
+  const isClad = (x, y, z) => !isTrim(x, y, z) && (y < rocker || isBumper(y, z) || flare(x, y, z));
+  const paintGeo = trianglesOf(mesh.geometry, (x, y, z) => !isTrim(x, y, z) && !isClad(x, y, z));
+  const cladGeo = trianglesOf(mesh.geometry, isClad);
   const trimGeo = trianglesOf(mesh.geometry, isTrim);
   replaceWithParts(mesh, [['body', paintGeo, paint], ['cladding', cladGeo, cladding], ['trim', trimGeo, trim]]);
   return box;
@@ -458,13 +545,13 @@ function splitWheel(mesh, tire, rim) {
   const cz = (box.min.z + box.max.z) / 2;
   const radius = Math.max(box.max.y - box.min.y, box.max.z - box.min.z) / 2;
   const tireR = radius * 0.68;
-  const rimGeo = trianglesOf(mesh.geometry, (x, y, z) => Math.hypot(y - cy, z - cz) < tireR);
-  const tireGeo = trianglesOf(mesh.geometry, (x, y, z) => Math.hypot(y - cy, z - cz) >= tireR);
+  const rimGeo = trianglesOf(mesh.geometry, (x, y, z) => Math.hypot(y - cy, z - cz) < tireR, 82);
+  const tireGeo = trianglesOf(mesh.geometry, (x, y, z) => Math.hypot(y - cy, z - cz) >= tireR, 82);
   replaceWithParts(mesh, [[mesh.name, tireGeo, tire], [`${mesh.name}_rim`, rimGeo, rim]]);
 }
 
 function addBullBar(model, bodyBox) {
-  const metal = new THREE.MeshStandardMaterial({ color: 0x1a1c1f, roughness: 0.38, metalness: 0.62 });
+  const metal = solid(new THREE.MeshStandardMaterial({ color: 0x1a1c1f, roughness: 0.38, metalness: 0.62, envMapIntensity: 0.45 }));
   const z = bodyBox.max.z + 0.18;
   const y0 = bodyBox.min.y;
   const span = bodyBox.max.y - bodyBox.min.y;
@@ -489,7 +576,7 @@ function addBullBar(model, bodyBox) {
 }
 
 function addGrille(model, bodyBox) {
-  const black = new THREE.MeshStandardMaterial({ color: 0x101214, roughness: 0.46, metalness: 0.35 });
+  const black = solid(new THREE.MeshStandardMaterial({ color: 0x101214, roughness: 0.46, metalness: 0.35, envMapIntensity: 0.35 }));
   const span = bodyBox.max.y - bodyBox.min.y;
   const y = bodyBox.min.y + span * 0.48;
   const z = bodyBox.max.z + 0.08;

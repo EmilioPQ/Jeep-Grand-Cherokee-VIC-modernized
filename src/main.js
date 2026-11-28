@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { createJeep, resolveBodyColor } from './jeep.js';
 import { defaultState, doorLabels, mergeState, connectLiveData } from './state.js';
 
@@ -52,13 +53,19 @@ const gearNodes = ['P', 'R', 'N', 'D', '3', '2', '1'].map((g) => {
 });
 
 const canvas = $('car');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
-renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+const darkTheme = document.body.classList.contains('dark');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, preserveDrawingBuffer: true });
+renderer.setClearColor(darkTheme ? 0x14171c : 0xf7f8fa, 1);
+renderer.setPixelRatio(Math.min(1.5, window.devicePixelRatio || 1));
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.05;
+renderer.toneMappingExposure = darkTheme ? 0.92 : 0.98;
 renderer.shadowMap.enabled = false;
 
 const scene = new THREE.Scene();
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+pmrem.dispose();
+
 const camera = new THREE.PerspectiveCamera(24, 1, 0.1, 100);
 camera.position.set(5.6, 2.3, -5.9);
 
@@ -71,37 +78,43 @@ controls.minPolarAngle = THREE.MathUtils.degToRad(62);
 controls.maxPolarAngle = THREE.MathUtils.degToRad(88);
 controls.autoRotate = false;
 
-scene.add(new THREE.HemisphereLight(0xffffff, 0xb8bcc4, 1.25));
-const sun = new THREE.DirectionalLight(0xffffff, 1.9);
-sun.position.set(4, 7, -5);
+scene.add(new THREE.HemisphereLight(0xfff2e4, 0x556070, 0.16));
+const sun = new THREE.DirectionalLight(0xfff1e0, 2.55);
+sun.position.set(8.5, 5.5, -1.2);
 scene.add(sun);
-const fill = new THREE.DirectionalLight(0xdbe6ff, 0.6);
-fill.position.set(-5, 3, 4);
+const fill = new THREE.DirectionalLight(0xb7c6dc, 0.22);
+fill.position.set(-6, 1.8, 6);
 scene.add(fill);
+const rimLight = new THREE.DirectionalLight(0xffffff, 0.35);
+rimLight.position.set(-1, 6, -8);
+scene.add(rimLight);
 
 const jeep = createJeep({ color: resolveBodyColor(params) });
 jeep.root.position.y = 0.02;
 scene.add(jeep.root);
 
 const shadow = new THREE.Mesh(
-  new THREE.PlaneGeometry(7, 3.4),
-  new THREE.MeshBasicMaterial({ map: radialTexture(), transparent: true, depthWrite: false }),
+  new THREE.PlaneGeometry(4.6, 2.15),
+  new THREE.MeshBasicMaterial({ map: radialTexture(), transparent: true, depthWrite: false, opacity: 1 }),
 );
 shadow.rotation.x = -Math.PI / 2;
-shadow.position.y = 0.005;
+shadow.position.set(0.05, 0.008, 0);
 scene.add(shadow);
 
 function radialTexture() {
   const c = document.createElement('canvas');
   c.width = c.height = 256;
   const g = c.getContext('2d');
-  const grad = g.createRadialGradient(128, 128, 10, 128, 128, 128);
-  grad.addColorStop(0, 'rgba(0,0,0,.42)');
-  grad.addColorStop(0.55, 'rgba(0,0,0,.16)');
+  const grad = g.createRadialGradient(128, 128, 18, 128, 128, 122);
+  grad.addColorStop(0, 'rgba(0,0,0,.50)');
+  grad.addColorStop(0.42, 'rgba(0,0,0,.28)');
+  grad.addColorStop(0.75, 'rgba(0,0,0,.08)');
   grad.addColorStop(1, 'rgba(0,0,0,0)');
   g.fillStyle = grad;
   g.fillRect(0, 0, 256, 256);
-  return new THREE.CanvasTexture(c);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
 }
 
 function resize() {
