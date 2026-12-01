@@ -365,19 +365,7 @@ function addHighlights(model) {
   mark('hood', placed(new THREE.BoxGeometry(2.9, 0.16, 2.3), new THREE.Vector3(0, 3.22, 4.35), new THREE.Euler(0, 0, 0)), new THREE.Vector3(0, 4.05, 4.6));
   mark('liftgate', placed(new THREE.BoxGeometry(3.3, 2.35, 0.18), new THREE.Vector3(0, 3.15, -5.82), new THREE.Euler(0, 0, 0)), new THREE.Vector3(0, 4.7, -6.2));
 
-  const lampMat = new THREE.MeshStandardMaterial({ color: 0x2a2c30, emissive: 0x000000, roughness: 0.25 });
-  for (const x of [-1.55, 1.55]) {
-    const lamp = new THREE.Mesh(new THREE.CircleGeometry(0.4, 18), lampMat);
-    lamp.position.set(x, 2.22, 6.02);
-    model.add(lamp);
-  }
-  const fogMat = new THREE.MeshStandardMaterial({ color: 0x2a2c30, emissive: 0x000000, roughness: 0.3 });
-  for (const x of [-1.95, 1.95]) {
-    const fog = new THREE.Mesh(new THREE.CircleGeometry(0.18, 14), fogMat);
-    fog.position.set(x, 1.35, 5.88);
-    model.add(fog);
-  }
-  return { panels, lampMat, fogMat };
+  return { panels };
 }
 
 function placed(geo, position, rotation) {
@@ -569,7 +557,7 @@ async function loadScannedJeep({ color }) {
     if (name === 'body') paintBody(mesh, paint);
     else if (/^wheel_/.test(name)) splitWheel(mesh, tire, rim);
   }
-  const { panels, lampMat, fogMat } = addHighlights(model);
+  const { panels } = addHighlights(model);
   fitModel(model);
 
   const keys = ['fl', 'fr', 'rl', 'rr', 'hood', 'liftgate'];
@@ -584,14 +572,6 @@ async function loadScannedJeep({ color }) {
 
   function setState(state) {
     for (const k of keys) target[k] = state.doors[k] ? 1 : 0;
-    const on = state.lights.head || state.lights.high;
-    lampMat.emissive.setHex(on ? 0xffe7a3 : 0x000000);
-    lampMat.emissiveIntensity = state.lights.high ? 2.2 : on ? 1.25 : 0;
-    lampMat.color.setHex(on ? 0xfff4d2 : 0x2a2c30);
-    const fogOn = state.lights.fog;
-    fogMat.emissive.setHex(fogOn ? 0xffe7a3 : 0x000000);
-    fogMat.emissiveIntensity = fogOn ? 0.9 : 0;
-    fogMat.color.setHex(fogOn ? 0xfff4d2 : 0x2a2c30);
   }
 
   function update(dt) {
