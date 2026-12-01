@@ -40,6 +40,10 @@ const ICONS = {
   washer: '<path d="M3 17c2-7 16-7 18 0z"/><path d="M12 6c-1.5 2-2 3-2 4a2 2 0 0 0 4 0c0-1-.5-2-2-4z"/>',
   brakeLamp: '<circle cx="12" cy="12" r="4.5"/><path d="M12 10v3M12 15.2v.1"/><path d="M5 7a8 8 0 0 0 0 10M19 7a8 8 0 0 1 0 10"/>',
   oil: '<path d="M4 11h11l3-3h3l-3 5v4a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2z"/><path d="M8 8h4"/>',
+  airbag: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="9.2" r="1.7"/><path d="M8.8 16.2c.7-2 1.8-3 3.2-3s2.5 1 3.2 3"/>',
+  brake: '<circle cx="12" cy="12" r="8"/><path d="M12 8.2v4.6M12 15.6v.2"/>',
+  checkGauges: '<path d="M5 16a7 7 0 1 1 14 0"/><path d="M12 13.2l3.2-3.2"/><path d="M7 18h10"/>',
+  lowFuel: '<path d="M6 19V6h8v13"/><path d="M14 9h2.2L18 11.2V17h-4"/><path d="M7.5 19h6"/>',
   lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
   unlock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 7.5-2"/>',
 };
@@ -52,9 +56,16 @@ const WARNING_ICONS = [
   ['engine', (s) => s.warnings.engine, () => 'yellow'],
   ['coolant', (s) => s.warnings.coolant, () => 'yellow'],
   ['oil', (s) => s.warnings.oil, () => 'yellow'],
+  ['checkGauges', (s) => s.warnings.checkGauges, () => 'red'],
+  ['airbag', (s) => s.warnings.airbag, () => 'red'],
+  ['abs', (s) => s.warnings.abs, () => 'yellow'],
+  ['brake', (s) => s.warnings.brake, () => 'red'],
+  ['lowFuel', (s) => s.warnings.lowFuel, () => 'yellow'],
+  ['service4wd', (s) => s.warnings.service4wd, () => 'yellow'],
   ['washer', (s) => s.warnings.washer, () => 'amber'],
   ['brakeLamp', (s) => s.warnings.brakeLamp, () => 'amber'],
 ];
+const TEXT_TELLTALES = { abs: 'ABS', service4wd: '4WD' };
 
 const GEAR_COLOR = { P: 'red', R: 'green', N: 'yellow', D: 'green', 1: 'yellow', 2: 'yellow' };
 
@@ -63,7 +74,7 @@ const warningsEl = $('warnings');
 const warningNodes = WARNING_ICONS.map(([name]) => {
   const d = document.createElement('div');
   d.className = 'wicon';
-  d.innerHTML = svg(name);
+  d.innerHTML = TEXT_TELLTALES[name] ? `<b class="wtxt">${TEXT_TELLTALES[name]}</b>` : svg(name);
   warningsEl.appendChild(d);
   return d;
 });

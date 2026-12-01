@@ -86,14 +86,16 @@ body { user-select: none; }
   padding: 10px 0;
 }
 .wicon {
-  width: 46px;
-  height: 46px;
+  width: 32px;
+  height: 32px;
   color: var(--idle);
   display: flex;
   align-items: center;
   justify-content: center;
+  flex: none;
 }
 .wicon svg { width: 100%; height: 100%; }
+.wtxt { font-size: 11px; font-weight: 800; letter-spacing: -0.04em; line-height: 1; }
 .wicon.on.green { color: var(--ok); }
 .wicon.on.yellow { color: var(--lamp-yellow); }
 .wicon.on.amber { color: var(--warn); }
