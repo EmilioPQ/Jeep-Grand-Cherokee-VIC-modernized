@@ -94,10 +94,11 @@ renderer.shadowMap.enabled = false;
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(24, 1, 0.1, 100);
-camera.position.set(4.7, 2.08, -4.93);
+const homeOffset = new THREE.Vector3(4.7, 1.13, -4.93);
+camera.position.copy(homeOffset);
 
 const controls = new OrbitControls(camera, canvas);
-controls.target.set(0, 0.95, 0);
+controls.target.set(0, 0, 0);
 controls.enableZoom = false;
 controls.enablePan = false;
 controls.enableDamping = true;
@@ -139,6 +140,64 @@ function radialTexture() {
   return new THREE.CanvasTexture(c);
 }
 
+const frameCorner = new THREE.Vector3();
+
+function modelCorners() {
+  const corners = [];
+  jeep.root.updateWorldMatrix(true, true);
+  jeep.root.traverse((node) => {
+    if (!node.isMesh || !node.geometry) return;
+    const mats = Array.isArray(node.material) ? node.material : [node.material];
+    if (mats.some((m) => m && m.transparent)) return;
+    if (!node.geometry.boundingBox) node.geometry.computeBoundingBox();
+    const bb = node.geometry.boundingBox;
+    for (const x of [bb.min.x, bb.max.x]) {
+      for (const y of [bb.min.y, bb.max.y]) {
+        for (const z of [bb.min.z, bb.max.z]) {
+          corners.push(new THREE.Vector3(x, y, z).applyMatrix4(node.matrixWorld));
+        }
+      }
+    }
+  });
+  return corners;
+}
+
+function frameJeep() {
+  const corners = modelCorners();
+  if (!corners.length) return;
+  const center = new THREE.Vector3();
+  for (const corner of corners) center.add(corner);
+  center.multiplyScalar(1 / corners.length);
+  const dir = homeOffset.clone().normalize();
+  const insetX = 0.045;
+  const insetTop = 0.07;
+  const insetBottom = 0.09;
+  const fits = (dist) => {
+    camera.position.copy(center).addScaledVector(dir, dist);
+    camera.lookAt(center);
+    camera.updateMatrixWorld();
+    for (const corner of corners) {
+      frameCorner.copy(corner).project(camera);
+      if (frameCorner.z < -1 || frameCorner.z > 1) return false;
+      if (frameCorner.x < -1 + insetX || frameCorner.x > 1 - insetX) return false;
+      if (frameCorner.y < -1 + insetBottom || frameCorner.y > 1 - insetTop) return false;
+    }
+    return true;
+  };
+  const span = corners.reduce((m, c) => Math.max(m, c.distanceTo(center)), 0);
+  let lo = 0.2;
+  let hi = Math.max(span * 12, 2);
+  if (!fits(hi)) return;
+  for (let i = 0; i < 24; i++) {
+    const mid = (lo + hi) / 2;
+    if (fits(mid)) hi = mid;
+    else lo = mid;
+  }
+  fits(hi);
+  controls.target.copy(center);
+  controls.update();
+}
+
 function resize() {
   const r = canvas.parentElement.getBoundingClientRect();
   const stage = $('stage');
@@ -148,6 +207,7 @@ function resize() {
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
+  frameJeep();
 }
 
 function isBarViewport() {
@@ -499,4 +559,5 @@ source.subscribe(() => render(state));
 buildDebug();
 render(state);
 fitStage();
+jeep.ready.then(() => frameJeep());
 tick();

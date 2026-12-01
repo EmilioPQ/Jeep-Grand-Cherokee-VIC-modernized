@@ -196,6 +196,7 @@ html.dark .callout small, body.dark .callout small { color: var(--warn); }
   justify-content: center;
   gap: 8px;
   min-height: 0;
+  margin-left: 24px;
 }
 .msg {
   font-size: 26px;
@@ -257,27 +258,33 @@ html.dark .callout small, body.dark .callout small { color: var(--warn); }
   min-height: 0;
   display: flex;
   flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 20px 24px;
   background: var(--bg2);
   border-left: 2px solid var(--line);
 }
-#tripView { flex: 1; min-height: 0; }
+#tripView { width: 100%; flex: none; }
 .trip-page {
-  height: 100%;
   display: grid;
+  justify-items: center;
   align-content: center;
-  padding: 16px 28px 8px;
+  padding: 0;
 }
 .trip-page.dual,
 .trip-page.summary {
   grid-template-columns: 1fr 1fr;
-  column-gap: 16px;
+  column-gap: 12px;
   row-gap: 18px;
 }
 .trip-page.hero { grid-template-columns: 1fr; }
 .trip-page .readout {
   display: flex;
   flex-direction: column;
+  align-items: center;
   justify-content: center;
+  text-align: center;
   min-width: 0;
 }
 .trip-page .readout b {
@@ -306,7 +313,6 @@ html.dark .callout small, body.dark .callout small { color: var(--warn); }
   justify-content: center;
   align-items: center;
   gap: 8px;
-  height: 36px;
   flex: none;
 }
 .trip-dots i {
@@ -322,12 +328,12 @@ html.dark .callout small, body.dark .callout small { color: var(--warn); }
   background: var(--fg);
 }
 .trip-menu {
-  height: 100%;
   display: flex;
   flex-direction: column;
+  align-items: center;
   justify-content: center;
   gap: 6px;
-  padding: 18px 18px 8px;
+  padding: 0;
 }
 .trip-menu .k {
   font-size: 14px;
@@ -335,9 +341,11 @@ html.dark .callout small, body.dark .callout small { color: var(--warn); }
   letter-spacing: .14em;
   text-transform: uppercase;
   color: var(--muted);
+  text-align: center;
   padding: 0 12px 6px;
 }
 .trip-item {
+  width: 100%;
   font-size: 28px;
   font-weight: 700;
   letter-spacing: -0.02em;
@@ -345,6 +353,7 @@ html.dark .callout small, body.dark .callout small { color: var(--warn); }
   padding: 10px 14px;
   border-radius: 10px;
   color: var(--idle);
+  text-align: center;
 }
 .trip-item.on {
   color: var(--fg);
