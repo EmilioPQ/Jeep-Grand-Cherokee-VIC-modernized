@@ -358,12 +358,12 @@ function addHighlights(model) {
   };
   const door = (w, h) => new THREE.PlaneGeometry(w, h);
   const side = new THREE.Euler(0, Math.PI / 2, 0);
-  mark('fl', placed(door(1.85, 2.25), new THREE.Vector3(-2.7, 2.72, 3.15), side), new THREE.Vector3(-3.4, 4.5, 3.15));
-  mark('fr', placed(door(1.85, 2.25), new THREE.Vector3(2.7, 2.72, 3.15), side), new THREE.Vector3(3.4, 4.5, 3.15));
-  mark('rl', placed(door(1.75, 2.2), new THREE.Vector3(-2.7, 2.72, -0.75), side), new THREE.Vector3(-3.4, 4.5, -0.75));
-  mark('rr', placed(door(1.75, 2.2), new THREE.Vector3(2.7, 2.72, -0.75), side), new THREE.Vector3(3.4, 4.5, -0.75));
-  mark('hood', placed(new THREE.BoxGeometry(2.9, 0.16, 2.3), new THREE.Vector3(0, 3.22, 4.35), new THREE.Euler(0, 0, 0)), new THREE.Vector3(0, 4.05, 4.6));
-  mark('liftgate', placed(new THREE.BoxGeometry(3.3, 2.35, 0.18), new THREE.Vector3(0, 3.15, -5.82), new THREE.Euler(0, 0, 0)), new THREE.Vector3(0, 4.7, -6.2));
+  mark('fl', placed(door(1.85, 2.25), new THREE.Vector3(-2.7, 2.72, 3.15), side), new THREE.Vector3(-3.4, 3.98, 3.15));
+  mark('fr', placed(door(1.85, 2.25), new THREE.Vector3(2.7, 2.72, 3.15), side), new THREE.Vector3(3.4, 3.98, 3.15));
+  mark('rl', placed(door(1.75, 2.2), new THREE.Vector3(-2.7, 2.72, -0.75), side), new THREE.Vector3(-3.4, 3.98, -0.75));
+  mark('rr', placed(door(1.75, 2.2), new THREE.Vector3(2.7, 2.72, -0.75), side), new THREE.Vector3(3.4, 3.98, -0.75));
+  mark('hood', placed(new THREE.BoxGeometry(2.9, 0.16, 2.3), new THREE.Vector3(0, 3.22, 4.35), new THREE.Euler(0, 0, 0)), new THREE.Vector3(0, 3.62, 4.6));
+  mark('liftgate', placed(new THREE.BoxGeometry(3.3, 2.35, 0.18), new THREE.Vector3(0, 3.15, -5.82), new THREE.Euler(0, 0, 0)), new THREE.Vector3(0, 4.5, -6.2));
 
   return { panels };
 }
@@ -607,14 +607,16 @@ export function createJeep(options = {}) {
     update(dt) { active.update(dt); },
   };
 
-  loadScannedJeep(options).then((real) => {
+  api.ready = loadScannedJeep(options).then((real) => {
     holder.remove(standin.root);
     disposeTree(standin.root);
     holder.add(real.root);
     active = real;
     if (api.state) real.setState(api.state);
+    return true;
   }).catch((err) => {
     console.warn('ZJ model failed to load; showing the stand-in.', err);
+    return false;
   });
 
   return api;

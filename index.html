@@ -4,41 +4,75 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>ZJ VIC</title>
+  <script>
+    (function () {
+      var q = new URLSearchParams(location.search);
+      if (q.get('theme') === 'dark') document.documentElement.classList.add('dark');
+      var w = window.innerWidth;
+      var h = window.innerHeight;
+      if (q.has('kiosk') || (h > 0 && w / h >= 3.5 && h <= 560)) {
+        document.documentElement.classList.add('bar');
+      }
+    })();
+  </script>
   <link rel="stylesheet" href="/src/style.css" />
 </head>
 <body>
   <div id="viewport">
-    <div id="stage">
-      <header id="topbar">
-        <div class="gears" id="gears"></div>
-        <div class="fuel"><span class="fuel-label">FUEL</span><span class="fuel-bar"><i id="fuelFill"></i></span><span id="fuelPct">0%</span></div>
-        <div class="grow"></div>
-        <div class="top-item" id="lockState"></div>
-        <div class="top-item" id="compass">N</div>
-        <div class="top-item" id="clock">--:--</div>
-        <div class="top-item" id="outsideTemp">--°F</div>
-      </header>
+    <div id="fit">
+      <div id="stage">
+        <section id="vic" aria-label="Vehicle information">
+          <div id="warnings"></div>
+          <header id="vicbar">
+            <div class="gears" id="gears"></div>
+            <div class="fuel"><span class="fuel-label">FUEL</span><span class="fuel-bar"><i id="fuelFill"></i></span><span id="fuelPct">0%</span></div>
+            <div class="spacer"></div>
+            <div class="top-item" id="lockState"></div>
+            <div class="clock" id="clock">--:--</div>
+          </header>
+          <main id="scene">
+            <canvas id="car"></canvas>
+            <div id="callouts"></div>
+          </main>
+          <div id="statuscol">
+            <div id="messages"></div>
+            <div id="service" class="service"></div>
+          </div>
+        </section>
 
-      <aside id="warnings"></aside>
-
-      <main id="scene">
-        <canvas id="car"></canvas>
-        <div id="callouts"></div>
-      </main>
-
-      <aside id="info">
-        <div class="card"><span class="k">Drive</span><span class="v" id="driveMode">2WD</span></div>
-        <div class="card"><span class="k">Service in</span><span class="v"><b id="serviceMiles">0</b> mi</span></div>
-        <div class="card"><span class="k">Coolant</span><span class="v"><b id="coolant">0</b>°F</span></div>
-        <div class="card"><span class="k">Battery</span><span class="v"><b id="volts">0</b> V</span></div>
-        <div class="card"><span class="k">Range</span><span class="v"><b id="range">0</b> mi</span></div>
-      </aside>
+        <section id="trip" aria-label="Trip computer">
+          <div class="readout">
+            <b id="compass">NE</b>
+            <span>Compass</span>
+          </div>
+          <div class="readout">
+            <b id="outsideTemp">72°F</b>
+            <span>Outside</span>
+          </div>
+          <div class="readout">
+            <b id="avgMpg">18.4</b>
+            <span>Avg mpg</span>
+          </div>
+          <div class="readout">
+            <b id="instMpg">15.6</b>
+            <span>Instant mpg</span>
+          </div>
+          <div class="readout" id="rangeReadout">
+            <b id="range">248</b>
+            <span>Miles to empty</span>
+          </div>
+          <div class="readout">
+            <b id="elapsed">1:23:45</b>
+            <span>Elapsed</span>
+          </div>
+        </section>
+      </div>
     </div>
   </div>
 
   <section id="debug">
     <h2>Simulated vehicle data</h2>
-    <p class="hint">Real data: open the page with <code>?ws=ws://HOST:8765</code> and send the same JSON shape (see <code>src/state.js</code>).</p>
+    <p class="hint">The glass is 1920×480. Trip figures live on the same snapshot as the VIC (<code>avgMpg</code>, <code>instMpg</code>, <code>elapsedSec</code>, <code>range</code>, <code>outsideF</code>, <code>heading</code>). A later local feed can push that JSON through <code>source.apply</code>.</p>
     <div id="debugControls"></div>
   </section>
 

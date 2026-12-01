@@ -1,3 +1,8 @@
+// Vehicle snapshot consumed by the screen.
+// A later local feed can replace the simulator by calling source.apply()
+// with a partial object of this same shape. This module does not open a
+// vehicle bus or a WebSocket server.
+
 export const defaultState = {
   doors: { fl: false, fr: false, rl: false, rr: false, hood: false, liftgate: false },
   locked: true,
@@ -14,6 +19,9 @@ export const defaultState = {
   range: 248,
   rpm: 0,
   speedMph: 0,
+  avgMpg: 18.4,
+  instMpg: 15.6,
+  elapsedSec: 5025,
 };
 
 export const doorLabels = {
@@ -25,7 +33,19 @@ export const doorLabels = {
   liftgate: 'Liftgate',
 };
 
+const POINTS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+
+const WARNING_MESSAGES = [
+  ['seatbelt', 'red', 'Seat belt'],
+  ['engine', 'amber', 'Check engine'],
+  ['coolant', 'red', 'Coolant'],
+  ['oil', 'red', 'Oil pressure'],
+  ['washer', 'amber', 'Washer fluid'],
+  ['brakeLamp', 'amber', 'Brake lamp'],
+];
+
 export function mergeState(target, patch) {
+  if (!patch || typeof patch !== 'object') return target;
   for (const [k, v] of Object.entries(patch)) {
     if (v && typeof v === 'object' && !Array.isArray(v) && target[k] && typeof target[k] === 'object') {
       mergeState(target[k], v);
@@ -36,20 +56,123 @@ export function mergeState(target, patch) {
   return target;
 }
 
-export function connectLiveData(url, state, onChange) {
+export function formatHeading(state) {
+  if (typeof state.heading === 'string' && state.heading.trim()) return state.heading.trim().toUpperCase();
+  const deg = Number(state.headingDeg ?? state.heading);
+  if (!Number.isFinite(deg)) return '—';
+  const idx = Math.round((((deg % 360) + 360) % 360) / 45) % 8;
+  return POINTS[idx];
+}
+
+export function formatTemp(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return '—';
+  return `${Math.round(n)}°F`;
+}
+
+export function formatMpg(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return '—';
+  return n.toFixed(1);
+}
+
+export function formatMiles(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return '—';
+  return Math.round(n).toLocaleString('en-US');
+}
+
+export function formatElapsed(seconds) {
+  const total = Math.max(0, Math.floor(Number(seconds) || 0));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+export function selectMessages(state) {
+  const messages = [];
+  for (const [key, level, text] of WARNING_MESSAGES) {
+    if (state.warnings[key]) messages.push({ level, text });
+  }
+  for (const [key, label] of Object.entries(doorLabels)) {
+    if (state.doors[key]) messages.push({ level: 'amber', text: `${label} ajar` });
+  }
+  return messages;
+}
+
+export function selectService(state) {
+  const miles = Number(state.serviceMiles);
+  if (!Number.isFinite(miles) || miles <= 0) return { level: 'red', label: 'Service', value: 'Due', unit: '' };
+  return { level: 'info', label: 'Service in', value: formatMiles(miles), unit: 'mi' };
+}
+
+function connectLiveFeed(url, apply) {
   let retry = 0;
+  let stopped = false;
+  let socket;
   const open = () => {
-    const ws = new WebSocket(url);
-    ws.onopen = () => { retry = 0; };
-    ws.onmessage = (ev) => {
+    if (stopped) return;
+    socket = new WebSocket(url);
+    socket.onopen = () => { retry = 0; };
+    socket.onmessage = (ev) => {
       try {
-        mergeState(state, JSON.parse(ev.data));
-        onChange();
+        apply(JSON.parse(ev.data));
       } catch (e) {
         console.warn('bad vehicle message', e);
       }
     };
-    ws.onclose = () => setTimeout(open, Math.min(5000, 500 * 2 ** retry++));
+    socket.onclose = () => {
+      if (!stopped) setTimeout(open, Math.min(5000, 500 * 2 ** retry++));
+    };
   };
   open();
+  return () => {
+    stopped = true;
+    if (socket) socket.close();
+  };
+}
+
+// The screen only talks to this source. `apply` accepts a partial snapshot,
+// which is the seam a future local WebSocket feed can write into.
+export function createVehicleSource({ url } = {}) {
+  const state = structuredClone(defaultState);
+  const listeners = new Set();
+  let elapsedBase = state.elapsedSec;
+  let startedAt = Date.now();
+
+  function emit() {
+    for (const fn of listeners) fn(state);
+  }
+
+  function apply(patch) {
+    if (!patch || typeof patch !== 'object') return;
+    mergeState(state, patch);
+    if (Object.prototype.hasOwnProperty.call(patch, 'elapsedSec')) {
+      elapsedBase = Number(state.elapsedSec) || 0;
+      startedAt = Date.now();
+    }
+    emit();
+  }
+
+  const timer = setInterval(() => {
+    state.elapsedSec = elapsedBase + (Date.now() - startedAt) / 1000;
+    emit();
+  }, 1000);
+
+  const stopLive = url ? connectLiveFeed(url, apply) : () => {};
+
+  return {
+    state,
+    apply,
+    subscribe(fn) {
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    },
+    destroy() {
+      clearInterval(timer);
+      stopLive();
+      listeners.clear();
+    },
+  };
 }

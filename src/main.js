@@ -1,13 +1,29 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { createJeep, resolveBodyColor } from './jeep.js';
-import { defaultState, doorLabels, mergeState, connectLiveData } from './state.js';
+import {
+  doorLabels,
+  createVehicleSource,
+  formatElapsed,
+  formatHeading,
+  formatMiles,
+  formatMpg,
+  formatTemp,
+  selectMessages,
+  selectService,
+} from './state.js';
 
+const STAGE_W = 1920;
+const STAGE_H = 480;
 const params = new URLSearchParams(location.search);
-if (params.get('theme') === 'dark') document.body.classList.add('dark');
+if (params.get('theme') === 'dark') {
+  document.documentElement.classList.add('dark');
+  document.body.classList.add('dark');
+}
 if (params.has('kiosk')) document.body.classList.add('kiosk');
 
-const state = structuredClone(defaultState);
+const source = createVehicleSource({ url: params.get('ws') || '' });
+const state = source.state;
 
 const ICONS = {
   head: '<path d="M10 6c-4 0-6 3-6 6s2 6 6 6c2 0 3-1 3-3V9c0-2-1-3-3-3z"/><path d="M16 8h5M16 12h5M16 16h5"/>',
@@ -21,7 +37,7 @@ const ICONS = {
   lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
   unlock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 7.5-2"/>',
 };
-const svg = (name) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>`;
+const svg = (name) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>`;
 
 const WARNING_ICONS = [
   ['head', (s) => s.lights.head || s.lights.high, (s) => (s.lights.high ? 'blue' : 'green')],
@@ -61,7 +77,7 @@ renderer.shadowMap.enabled = false;
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(24, 1, 0.1, 100);
-camera.position.set(5.6, 2.3, -5.9);
+camera.position.set(4.7, 2.08, -4.93);
 
 const controls = new OrbitControls(camera, canvas);
 controls.target.set(0, 0.95, 0);
@@ -109,20 +125,34 @@ function resize() {
   const r = canvas.parentElement.getBoundingClientRect();
   const stage = $('stage');
   const scale = stage.getBoundingClientRect().width / stage.offsetWidth || 1;
-  const w = r.width / scale;
-  const h = r.height / scale;
+  const w = Math.max(1, r.width / scale);
+  const h = Math.max(1, r.height / scale);
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
 }
 
+function isBarViewport() {
+  if (params.has('kiosk') || document.body.classList.contains('kiosk')) return true;
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  return h > 0 && w / h >= 3.5 && h <= 560;
+}
+
 function fitStage() {
-  const stage = $('stage');
-  const avail = window.innerWidth - (document.body.classList.contains('kiosk') ? 0 : 0);
-  const scale = Math.min(1, avail / 1292);
-  stage.style.transform = `scale(${scale})`;
-  stage.parentElement.style.height = `${400 * scale + (document.body.classList.contains('kiosk') ? 0 : 32)}px`;
-  stage.style.marginBottom = '0';
+  const bar = isBarViewport();
+  document.documentElement.classList.toggle('bar', bar);
+  const debug = $('debug');
+  const debugH = bar ? 0 : debug.getBoundingClientRect().height;
+  const pad = bar ? 0 : 16;
+  const availW = window.innerWidth;
+  const availH = Math.max(160, window.innerHeight - debugH - pad);
+  const scale = Math.min(availW / STAGE_W, availH / STAGE_H);
+  const fit = $('fit');
+  fit.style.width = `${STAGE_W * scale}px`;
+  fit.style.height = `${STAGE_H * scale}px`;
+  $('stage').style.transform = `scale(${scale})`;
+  controls.enabled = !bar;
   resize();
 }
 window.addEventListener('resize', fitStage);
@@ -133,38 +163,82 @@ for (const key of Object.keys(doorLabels)) {
   const n = document.createElement('div');
   n.className = 'callout';
   n.style.display = 'none';
-  n.innerHTML = `<small>Open</small><b>${doorLabels[key]}</b><div class="stem"></div>`;
+  n.innerHTML = `<div class="plate"><small>Open</small><b>${doorLabels[key]}</b></div><div class="stem"></div>`;
   calloutsEl.appendChild(n);
   calloutNodes[key] = n;
 }
 
-function render(state) {
-  gearNodes.forEach((n) => n.classList.toggle('on', n.textContent === state.gear));
-  $('fuelFill').style.width = `${state.fuelPct}%`;
-  $('fuelPct').textContent = `${Math.round(state.fuelPct)}%`;
-  document.querySelector('.fuel').classList.toggle('low', state.fuelPct < 12);
-  $('lockState').innerHTML = svg(state.locked ? 'lock' : 'unlock');
-  $('compass').textContent = state.heading;
-  $('outsideTemp').textContent = `${Math.round(state.outsideF)}°F`;
-  $('driveMode').textContent = state.driveMode;
-  $('serviceMiles').textContent = Math.round(state.serviceMiles).toLocaleString();
-  $('coolant').textContent = Math.round(state.coolantF);
-  $('volts').textContent = state.volts.toFixed(1);
-  $('range').textContent = Math.round(state.range);
-  const svc = document.getElementById('serviceMiles').closest('.card');
-  svc.classList.toggle('alert', state.serviceMiles <= 0);
+const messagesEl = $('messages');
+const MAX_MESSAGES = 5;
+
+function renderMessages(list) {
+  messagesEl.replaceChildren();
+  if (!list.length) {
+    const n = document.createElement('div');
+    n.className = 'msg ok';
+    n.textContent = 'No warnings';
+    messagesEl.appendChild(n);
+    return;
+  }
+  for (const msg of list.slice(0, MAX_MESSAGES)) {
+    const n = document.createElement('div');
+    n.className = `msg ${msg.level}`;
+    n.textContent = msg.text;
+    messagesEl.appendChild(n);
+  }
+  if (list.length > MAX_MESSAGES) {
+    const n = document.createElement('div');
+    n.className = 'msg more';
+    n.textContent = `+${list.length - MAX_MESSAGES} more`;
+    messagesEl.appendChild(n);
+  }
+}
+
+function renderService(service) {
+  const el = $('service');
+  el.className = `service ${service.level}`;
+  el.replaceChildren();
+  const k = document.createElement('span');
+  k.className = 'k';
+  k.textContent = service.label;
+  const b = document.createElement('b');
+  b.textContent = service.value;
+  el.append(k, b);
+  if (service.unit) {
+    const u = document.createElement('span');
+    u.className = 'u';
+    u.textContent = service.unit;
+    b.append(u);
+  }
+}
+
+function render(next) {
+  gearNodes.forEach((n) => n.classList.toggle('on', n.textContent === next.gear));
+  $('fuelFill').style.width = `${Math.max(0, Math.min(100, next.fuelPct))}%`;
+  $('fuelPct').textContent = `${Math.round(next.fuelPct)}%`;
+  document.querySelector('.fuel').classList.toggle('low', next.fuelPct < 12);
+  $('lockState').innerHTML = svg(next.locked ? 'lock' : 'unlock');
+  $('compass').textContent = formatHeading(next);
+  $('outsideTemp').textContent = formatTemp(next.outsideF);
+  $('avgMpg').textContent = formatMpg(next.avgMpg);
+  $('instMpg').textContent = formatMpg(next.instMpg);
+  $('range').textContent = formatMiles(next.range);
+  $('rangeReadout').classList.toggle('alert', Number(next.range) < 40);
+  $('elapsed').textContent = formatElapsed(next.elapsedSec);
+  renderMessages(selectMessages(next));
+  renderService(selectService(next));
   WARNING_ICONS.forEach(([, active, color], i) => {
-    const on = active(state);
-    warningNodes[i].className = `wicon${on ? ` on ${color(state)}` : ''}`;
+    const on = active(next);
+    warningNodes[i].className = `wicon${on ? ` on ${color(next)}` : ''}`;
   });
-  jeep.setState(state);
+  jeep.setState(next);
 }
 
 function updateClock() {
   const d = new Date();
   let h = d.getHours() % 12 || 12;
   const m = String(d.getMinutes()).padStart(2, '0');
-  $('clock').textContent = `${h}:${m}${d.getHours() >= 12 ? 'pm' : 'am'}`;
+  $('clock').textContent = `${h}:${m} ${d.getHours() >= 12 ? 'PM' : 'AM'}`;
 }
 setInterval(updateClock, 1000);
 updateClock();
@@ -178,8 +252,11 @@ function updateCallouts() {
     node.style.display = open ? 'flex' : 'none';
     if (!open) continue;
     tmp.copy(jeep.anchors[key]).project(camera);
-    node.style.left = `${(tmp.x * 0.5 + 0.5) * w}px`;
-    node.style.top = `${(-tmp.y * 0.5 + 0.5) * h - 4}px`;
+    const half = Math.max(70, node.offsetWidth / 2);
+    const x = Math.min(w - half - 6, Math.max(half + 6, (tmp.x * 0.5 + 0.5) * w));
+    const y = Math.min(h - 8, Math.max(node.offsetHeight + 4, (-tmp.y * 0.5 + 0.5) * h - 2));
+    node.style.left = `${x}px`;
+    node.style.top = `${y}px`;
   }
 }
 
@@ -228,10 +305,15 @@ function buildDebug() {
   sel('Drive mode', 'driveMode', ['2WD', '4WD Hi', '4WD Lo', 'Full time', 'Part time']);
 }
 
-window.vic = { state, render: () => render(state), mergeState: (p) => { mergeState(state, p); render(state); } };
+window.vic = {
+  state,
+  source,
+  render: () => render(state),
+  mergeState: (patch) => source.apply(patch),
+  ready: jeep.ready,
+};
 
-if (params.get('ws')) connectLiveData(params.get('ws'), state, () => render(state));
-
+source.subscribe(() => render(state));
 buildDebug();
 render(state);
 fitStage();

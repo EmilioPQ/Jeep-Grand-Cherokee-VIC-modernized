@@ -1,8 +1,8 @@
 # Jeep Grand Cherokee VIC
 
-A Tesla-style vehicle information screen for a 1997 Jeep Grand Cherokee ZJ. A 3D Jeep sits in the middle of a bar display sized for the original VIC opening (about 217 × 86 mm). Open doors, the hood, and the liftgate swing open, and warning icons light up for headlights, fog lights, seatbelt, engine, coolant, oil, washer fluid, and brake lamps.
+A vehicle information screen for a 1997 Jeep Grand Cherokee ZJ, laid out for an 8.8-inch 1920×480 bar mounted horizontally in the VIC opening. The left side is the VIC: a 3D Jeep, open-door callouts, warning and service messages, and the lamp telltales. The right side is the overhead trip computer: compass, outside temperature, average and instant fuel economy, distance to empty, and elapsed time.
 
-The screen currently runs on simulated data. Live values from the CCD bus and OBD-II are planned.
+The screen runs on simulated data from `src/state.js`. That module is the snapshot a later local feed can fill by calling `source.apply(partial)` with the same fields. Live values from the CCD bus and OBD-II are not wired up.
 
 ## Run it
 
@@ -15,4 +15,4 @@ npm run dev
 
 Open the address it prints, usually `http://localhost:5173`. The controls under the screen open doors and turn warnings on.
 
-Add `?theme=dark` for a dark screen, or `?color=#2f4f3a` to change the paint. Live data can be sent as JSON over a WebSocket by opening the page with `?ws=ws://HOST:8765`. The fields are listed in `src/state.js`.
+Add `?theme=dark` for a dark screen, or `?color=#2f4f3a` to change the paint. On a 1920×480 display the stage fills the glass with no page scroll. Other window sizes scale that same stage to fit. `?kiosk` hides the simulated-data controls. `?ws=ws://HOST:8765` applies JSON messages of the same shape.
