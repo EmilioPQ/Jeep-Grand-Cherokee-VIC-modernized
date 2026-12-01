@@ -42,30 +42,8 @@
         </section>
 
         <section id="trip" aria-label="Trip computer">
-          <div class="readout">
-            <b id="compass">NE</b>
-            <span>Compass</span>
-          </div>
-          <div class="readout">
-            <b id="outsideTemp">72°F</b>
-            <span>Outside</span>
-          </div>
-          <div class="readout">
-            <b id="avgMpg">18.4</b>
-            <span>Avg mpg</span>
-          </div>
-          <div class="readout">
-            <b id="instMpg">15.6</b>
-            <span>Instant mpg</span>
-          </div>
-          <div class="readout" id="rangeReadout">
-            <b id="range">248</b>
-            <span>Miles to empty</span>
-          </div>
-          <div class="readout">
-            <b id="elapsed">1:23:45</b>
-            <span>Elapsed</span>
-          </div>
+          <div id="tripView"></div>
+          <div id="tripDots" class="trip-dots"></div>
         </section>
       </div>
     </div>
@@ -73,7 +51,7 @@
 
   <section id="debug">
     <h2>Simulated vehicle data</h2>
-    <p class="hint">The glass is 1920×480. Trip figures and <code>transferCase</code> (<code>2WD</code>, <code>4PT</code>, <code>4Hi</code>, <code>N</code>, <code>4Lo</code>) live on the same snapshot. A later local feed can push that JSON through <code>source.apply</code>.</p>
+    <p class="hint">The glass is 1920×480. Trip pages use the arrow keys (see the README). <code>transferCase</code> is <code>2WD</code>, <code>4PT</code>, <code>4Hi</code>, <code>N</code>, or <code>4Lo</code>. A later feed can push vehicle JSON or <code>{ "input": "next" }</code> through the same socket.</p>
     <div id="debugControls"></div>
   </section>
 

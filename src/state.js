@@ -116,7 +116,12 @@ export function selectService(state) {
   return { level: 'info', label: 'Service in', value: formatMiles(miles), unit: 'mi' };
 }
 
-function connectLiveFeed(url, apply) {
+function takeInput(message) {
+  if (!message || typeof message !== 'object' || typeof message.input !== 'string') return null;
+  return { action: message.input, value: message.value };
+}
+
+function connectLiveFeed(url, apply, onInput) {
   let retry = 0;
   let stopped = false;
   let socket;
@@ -126,7 +131,17 @@ function connectLiveFeed(url, apply) {
     socket.onopen = () => { retry = 0; };
     socket.onmessage = (ev) => {
       try {
-        apply(JSON.parse(ev.data));
+        const message = JSON.parse(ev.data);
+        const press = takeInput(message);
+        if (press) {
+          onInput?.(press.action, press.value);
+          const rest = { ...message };
+          delete rest.input;
+          delete rest.value;
+          if (Object.keys(rest).length) apply(rest);
+          return;
+        }
+        apply(message);
       } catch (e) {
         console.warn('bad vehicle message', e);
       }
@@ -144,7 +159,9 @@ function connectLiveFeed(url, apply) {
 
 // The screen only talks to this source. `apply` accepts a partial snapshot,
 // which is the seam a future local WebSocket feed can write into.
-export function createVehicleSource({ url } = {}) {
+// A message `{ "input": "next" }` or `{ "input": "brightness", "value": 0.4 }`
+// is a button or slider event and is not stored on the vehicle.
+export function createVehicleSource({ url, onInput } = {}) {
   const state = structuredClone(defaultState);
   const listeners = new Set();
   let elapsedBase = state.elapsedSec;
@@ -169,7 +186,7 @@ export function createVehicleSource({ url } = {}) {
     emit();
   }, 1000);
 
-  const stopLive = url ? connectLiveFeed(url, apply) : () => {};
+  const stopLive = url ? connectLiveFeed(url, apply, onInput) : () => {};
 
   return {
     state,

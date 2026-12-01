@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { createJeep, resolveBodyColor } from './jeep.js';
+import { createDashInput } from './input.js';
 import {
   doorLabels,
   transferModes,
@@ -23,7 +24,11 @@ if (params.get('theme') === 'dark') {
 }
 if (params.has('kiosk')) document.body.classList.add('kiosk');
 
-const source = createVehicleSource({ url: params.get('ws') || '' });
+let dashInput;
+const source = createVehicleSource({
+  url: params.get('ws') || '',
+  onInput: (action, value) => dashInput?.dispatch(action, value),
+});
 const state = source.state;
 
 const ICONS = {
@@ -99,6 +104,7 @@ controls.enableDamping = true;
 controls.minPolarAngle = THREE.MathUtils.degToRad(62);
 controls.maxPolarAngle = THREE.MathUtils.degToRad(88);
 controls.autoRotate = false;
+controls.enableKeys = false;
 
 scene.add(new THREE.HemisphereLight(0xffffff, 0xb8bcc4, 1.25));
 const sun = new THREE.DirectionalLight(0xffffff, 1.9);
@@ -224,6 +230,158 @@ function renderService(service) {
   }
 }
 
+const TRIP_PAGES = [
+  { id: 'compass', label: 'Compass' },
+  { id: 'economy', label: 'Fuel economy' },
+  { id: 'range', label: 'Miles to empty' },
+  { id: 'elapsed', label: 'Elapsed time' },
+  { id: 'summary', label: 'Trip' },
+];
+const TRIP_KEY = 'vic.tripPage';
+
+function storedTripPage() {
+  try {
+    const id = localStorage.getItem(TRIP_KEY);
+    const index = TRIP_PAGES.findIndex((page) => page.id === id);
+    return index >= 0 ? index : 0;
+  } catch {
+    return 0;
+  }
+}
+
+let tripPage = storedTripPage();
+let tripMenu = false;
+let tripCursor = tripPage;
+
+function rememberTripPage() {
+  try { localStorage.setItem(TRIP_KEY, TRIP_PAGES[tripPage].id); } catch { /* private mode */ }
+}
+
+function readout(value, label, alert) {
+  const el = document.createElement('div');
+  el.className = `readout${alert ? ' alert' : ''}`;
+  const b = document.createElement('b');
+  b.textContent = value;
+  const s = document.createElement('span');
+  s.textContent = label;
+  el.append(b, s);
+  return el;
+}
+
+function tripFields(next) {
+  return {
+    heading: formatHeading(next),
+    temp: formatTemp(next.outsideF),
+    avg: formatMpg(next.avgMpg),
+    inst: formatMpg(next.instMpg),
+    range: formatMiles(next.range),
+    rangeAlert: Number(next.range) < 40,
+    elapsed: formatElapsed(next.elapsedSec),
+  };
+}
+
+function fillTripPage(host, pageId, fields) {
+  const page = document.createElement('div');
+  if (pageId === 'compass') {
+    page.className = 'trip-page dual';
+    page.append(readout(fields.heading, 'Compass'), readout(fields.temp, 'Outside'));
+  } else if (pageId === 'economy') {
+    page.className = 'trip-page dual';
+    page.append(readout(fields.avg, 'Avg mpg'), readout(fields.inst, 'Instant mpg'));
+  } else if (pageId === 'range') {
+    page.className = 'trip-page hero';
+    page.append(readout(fields.range, 'Miles to empty', fields.rangeAlert));
+  } else if (pageId === 'elapsed') {
+    page.className = 'trip-page hero';
+    page.append(readout(fields.elapsed, 'Elapsed'));
+  } else {
+    page.className = 'trip-page summary';
+    page.append(
+      readout(fields.heading, 'Compass'),
+      readout(fields.temp, 'Outside'),
+      readout(fields.avg, 'Avg mpg'),
+      readout(fields.inst, 'Instant'),
+      readout(fields.range, 'To empty', fields.rangeAlert),
+      readout(fields.elapsed, 'Elapsed'),
+    );
+  }
+  host.replaceChildren(page);
+}
+
+function fillTripMenu(host) {
+  const menu = document.createElement('div');
+  menu.className = 'trip-menu';
+  menu.setAttribute('role', 'listbox');
+  menu.setAttribute('aria-label', 'Trip pages');
+  const k = document.createElement('div');
+  k.className = 'k';
+  k.textContent = 'Trip';
+  menu.append(k);
+  TRIP_PAGES.forEach((page, index) => {
+    const item = document.createElement('div');
+    item.className = `trip-item${index === tripCursor ? ' on' : ''}`;
+    item.setAttribute('role', 'option');
+    item.setAttribute('aria-selected', index === tripCursor ? 'true' : 'false');
+    item.textContent = page.label;
+    menu.append(item);
+  });
+  host.replaceChildren(menu);
+}
+
+function renderTrip(next) {
+  const host = $('tripView');
+  const fields = tripFields(next);
+  if (tripMenu) fillTripMenu(host);
+  else fillTripPage(host, TRIP_PAGES[tripPage].id, fields);
+  const dots = $('tripDots');
+  dots.replaceChildren();
+  const shown = tripMenu ? tripCursor : tripPage;
+  TRIP_PAGES.forEach((page, index) => {
+    const dot = document.createElement('i');
+    if (index === shown) dot.className = 'on';
+    dot.title = page.label;
+    dots.append(dot);
+  });
+  $('trip').setAttribute('aria-label', tripMenu ? 'Trip menu' : TRIP_PAGES[tripPage].label);
+}
+
+function onDashAction(action) {
+  const count = TRIP_PAGES.length;
+  if (action === 'next' || action === 'prev') {
+    const step = action === 'next' ? 1 : -1;
+    tripPage = (tripPage + step + count) % count;
+    tripCursor = tripPage;
+    rememberTripPage();
+  } else if (action === 'up' || action === 'down') {
+    if (!tripMenu) {
+      tripMenu = true;
+      tripCursor = tripPage;
+    }
+    const step = action === 'down' ? 1 : -1;
+    tripCursor = (tripCursor + step + count) % count;
+  } else if (action === 'select') {
+    if (!tripMenu) return;
+    tripPage = tripCursor;
+    tripMenu = false;
+    rememberTripPage();
+  } else if (action === 'menu') {
+    tripMenu = !tripMenu;
+    tripCursor = tripPage;
+  }
+  renderTrip(state);
+}
+
+function applyBrightness(value) {
+  const stage = $('stage');
+  if (value >= 0.999) {
+    stage.classList.remove('dim');
+    stage.style.removeProperty('--screen-brightness');
+    return;
+  }
+  stage.classList.add('dim');
+  stage.style.setProperty('--screen-brightness', String(value));
+}
+
 function render(next) {
   gearNodes.forEach((n) => {
     const on = n.textContent === next.gear;
@@ -239,13 +397,7 @@ function render(next) {
   $('fuelPct').textContent = `${Math.round(next.fuelPct)}%`;
   document.querySelector('.fuel').classList.toggle('low', next.fuelPct < 12);
   $('lockState').innerHTML = svg(next.locked ? 'lock' : 'unlock');
-  $('compass').textContent = formatHeading(next);
-  $('outsideTemp').textContent = formatTemp(next.outsideF);
-  $('avgMpg').textContent = formatMpg(next.avgMpg);
-  $('instMpg').textContent = formatMpg(next.instMpg);
-  $('range').textContent = formatMiles(next.range);
-  $('rangeReadout').classList.toggle('alert', Number(next.range) < 40);
-  $('elapsed').textContent = formatElapsed(next.elapsedSec);
+  renderTrip(next);
   renderMessages(selectMessages(next));
   renderService(selectService(next));
   WARNING_ICONS.forEach(([, active, color], i) => {
@@ -326,12 +478,21 @@ function buildDebug() {
   sel('Transfer case', 'transferCase', transferModes.map((m) => m.id));
 }
 
+dashInput = createDashInput((action, value) => {
+  if (action === 'brightness') applyBrightness(value);
+  else onDashAction(action);
+});
+
+window.dashInput = dashInput;
 window.vic = {
   state,
   source,
   render: () => render(state),
   mergeState: (patch) => source.apply(patch),
   ready: jeep.ready,
+  get tripPage() { return TRIP_PAGES[tripPage].id; },
+  get tripMenu() { return tripMenu; },
+  get tripCursor() { return TRIP_PAGES[tripCursor].id; },
 };
 
 source.subscribe(() => render(state));
