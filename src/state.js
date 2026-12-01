@@ -4,7 +4,7 @@
 // vehicle bus or a WebSocket server.
 
 export const defaultState = {
-  doors: { fl: false, fr: false, rl: false, rr: false, hood: false, liftgate: false },
+  doors: { fl: false, fr: false, rl: false, rr: false, liftgate: false },
   locked: true,
   gear: 'P',
   driveMode: '2WD',
@@ -50,7 +50,6 @@ export const doorLabels = {
   fr: 'Passenger door',
   rl: 'Rear left door',
   rr: 'Rear right door',
-  hood: 'Hood',
   liftgate: 'Liftgate',
 };
 
