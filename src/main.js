@@ -4,6 +4,7 @@ import { createJeep, resolveBodyColor } from './jeep.js';
 import { createDashInput } from './input.js';
 import {
   doorLabels,
+  gears,
   transferModes,
   createVehicleSource,
   formatElapsed,
@@ -79,7 +80,7 @@ const warningNodes = WARNING_ICONS.map(([name]) => {
   return d;
 });
 const gearsEl = $('gears');
-const gearNodes = ['P', 'R', 'N', 'D', '3', '2', '1'].map((g) => {
+const gearNodes = gears.map((g) => {
   const s = document.createElement('span');
   s.textContent = g;
   gearsEl.appendChild(s);
@@ -545,7 +546,7 @@ function buildDebug() {
     fs.appendChild(s);
     host.appendChild(fs);
   };
-  sel('Gear', 'gear', ['P', 'R', 'N', 'D', '3', '2', '1']);
+  sel('Gear', 'gear', gears);
   sel('Transfer case', 'transferCase', transferModes.map((m) => m.id));
 }
 

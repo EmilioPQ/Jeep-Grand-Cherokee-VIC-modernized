@@ -45,6 +45,8 @@ export const defaultState = {
   elapsedSec: 5025,
 };
 
+export const gears = ['P', 'R', 'N', 'D', '2', '1'];
+
 export const doorLabels = {
   fl: 'Driver door',
   fr: 'Passenger door',
@@ -205,7 +207,9 @@ export function createVehicleSource({ url, onInput } = {}) {
 
   function apply(patch) {
     if (!patch || typeof patch !== 'object') return;
+    const previousGear = state.gear;
     mergeState(state, patch);
+    if (!gears.includes(state.gear)) state.gear = gears.includes(previousGear) ? previousGear : 'P';
     if (Object.prototype.hasOwnProperty.call(patch, 'elapsedSec')) {
       elapsedBase = Number(state.elapsedSec) || 0;
       startedAt = Date.now();
