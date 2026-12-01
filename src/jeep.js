@@ -145,7 +145,7 @@ function createStandIn({ color = FACTORY_GRAY } = {}) {
   windshield.position.set(0.675 + zAxis.x * 0.04, 1.33 + zAxis.y * 0.04, 0);
   root.add(windshield);
 
-  const parts = { doors: {}, hood: null, liftgate: null };
+  const parts = { doors: {}, liftgate: null };
 
   for (const [side, front, rear] of [['left', 'fl', 'rl'], ['right', 'fr', 'rr']]) {
     const sign = side === 'left' ? -1 : 1;
@@ -162,14 +162,12 @@ function createStandIn({ color = FACTORY_GRAY } = {}) {
     }
   }
 
-  const hoodPivot = new THREE.Group();
-  hoodPivot.position.set(0.95, 1.03, 0);
-  const hoodGeo = new THREE.BoxGeometry(1.32, 0.05, HALF_W * 2 - 0.06);
-  hoodGeo.translate(0.66, 0.025, 0);
-  const hood = new THREE.Mesh(hoodGeo, mat);
-  hoodPivot.add(hood);
-  root.add(hoodPivot);
-  parts.hood = { pivot: hoodPivot, maxAngle: THREE.MathUtils.degToRad(52) };
+  const hood = new THREE.Mesh(
+    new THREE.BoxGeometry(1.32, 0.05, HALF_W * 2 - 0.06),
+    mat,
+  );
+  hood.position.set(1.61, 1.055, 0);
+  root.add(hood);
 
   const lgPivot = new THREE.Group();
   lgPivot.position.set(-2.22, 1.60, 0);
@@ -245,14 +243,13 @@ function createStandIn({ color = FACTORY_GRAY } = {}) {
     fr: new THREE.Vector3(0.1, 1.75, 1.55),
     rl: new THREE.Vector3(-0.9, 1.75, -1.55),
     rr: new THREE.Vector3(-0.9, 1.75, 1.55),
-    hood: new THREE.Vector3(1.7, 1.8, 0),
     liftgate: new THREE.Vector3(-2.6, 2.3, 0),
     lock: new THREE.Vector3(0, 2.15, 0),
   };
 
   const target = {};
   const current = {};
-  const keys = [...Object.keys(parts.doors), 'hood', 'liftgate'];
+  const keys = [...Object.keys(parts.doors), 'liftgate'];
   keys.forEach((k) => { target[k] = 0; current[k] = 0; });
 
   function setState(state) {
@@ -270,8 +267,6 @@ function createStandIn({ color = FACTORY_GRAY } = {}) {
       if (parts.doors[key]) {
         const d = parts.doors[key];
         d.pivot.rotation.y = d.sign * d.maxAngle * v;
-      } else if (key === 'hood') {
-        parts.hood.pivot.rotation.z = parts.hood.maxAngle * v;
       } else if (key === 'liftgate') {
         parts.liftgate.pivot.rotation.z = -parts.liftgate.maxAngle * v;
       }
@@ -345,8 +340,8 @@ function disposeTree(object) {
   materials.forEach((m) => m.dispose());
 }
 
-// Doors, hood and liftgate are molded into `body`, so open and ajar states
-// are highlights sitting just off the shell rather than separate parts.
+// Doors and the liftgate are molded into `body`, so ajar states are
+// highlights sitting just off the shell rather than separate parts.
 function addHighlights(model) {
   const panels = {};
   const mark = (key, mesh, anchor) => {
@@ -358,12 +353,11 @@ function addHighlights(model) {
   };
   const door = (w, h) => new THREE.PlaneGeometry(w, h);
   const side = new THREE.Euler(0, Math.PI / 2, 0);
-  mark('fl', placed(door(1.85, 2.25), new THREE.Vector3(-2.7, 2.72, 3.15), side), new THREE.Vector3(-3.4, 4.5, 3.15));
-  mark('fr', placed(door(1.85, 2.25), new THREE.Vector3(2.7, 2.72, 3.15), side), new THREE.Vector3(3.4, 4.5, 3.15));
-  mark('rl', placed(door(1.75, 2.2), new THREE.Vector3(-2.7, 2.72, -0.75), side), new THREE.Vector3(-3.4, 4.5, -0.75));
-  mark('rr', placed(door(1.75, 2.2), new THREE.Vector3(2.7, 2.72, -0.75), side), new THREE.Vector3(3.4, 4.5, -0.75));
-  mark('hood', placed(new THREE.BoxGeometry(2.9, 0.16, 2.3), new THREE.Vector3(0, 3.22, 4.35), new THREE.Euler(0, 0, 0)), new THREE.Vector3(0, 4.05, 4.6));
-  mark('liftgate', placed(new THREE.BoxGeometry(3.3, 2.35, 0.18), new THREE.Vector3(0, 3.15, -5.82), new THREE.Euler(0, 0, 0)), new THREE.Vector3(0, 4.7, -6.2));
+  mark('fl', placed(door(1.85, 2.25), new THREE.Vector3(-2.7, 2.72, 3.15), side), new THREE.Vector3(-3.4, 3.98, 3.15));
+  mark('fr', placed(door(1.85, 2.25), new THREE.Vector3(2.7, 2.72, 3.15), side), new THREE.Vector3(3.4, 3.98, 3.15));
+  mark('rl', placed(door(1.75, 2.2), new THREE.Vector3(-2.7, 2.72, -0.75), side), new THREE.Vector3(-3.4, 3.98, -0.75));
+  mark('rr', placed(door(1.75, 2.2), new THREE.Vector3(2.7, 2.72, -0.75), side), new THREE.Vector3(3.4, 3.98, -0.75));
+  mark('liftgate', placed(new THREE.BoxGeometry(3.3, 2.35, 0.18), new THREE.Vector3(0, 3.15, -5.82), new THREE.Euler(0, 0, 0)), new THREE.Vector3(0, 4.5, -6.2));
 
   return { panels };
 }
@@ -560,7 +554,7 @@ async function loadScannedJeep({ color }) {
   const { panels } = addHighlights(model);
   fitModel(model);
 
-  const keys = ['fl', 'fr', 'rl', 'rr', 'hood', 'liftgate'];
+  const keys = ['fl', 'fr', 'rl', 'rr', 'liftgate'];
   const target = {};
   const current = {};
   keys.forEach((k) => { target[k] = 0; current[k] = 0; });
@@ -607,14 +601,16 @@ export function createJeep(options = {}) {
     update(dt) { active.update(dt); },
   };
 
-  loadScannedJeep(options).then((real) => {
+  api.ready = loadScannedJeep(options).then((real) => {
     holder.remove(standin.root);
     disposeTree(standin.root);
     holder.add(real.root);
     active = real;
     if (api.state) real.setState(api.state);
+    return true;
   }).catch((err) => {
     console.warn('ZJ model failed to load; showing the stand-in.', err);
+    return false;
   });
 
   return api;

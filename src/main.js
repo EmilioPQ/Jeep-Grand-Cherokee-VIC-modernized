@@ -1,13 +1,36 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { createJeep, resolveBodyColor } from './jeep.js';
-import { defaultState, doorLabels, mergeState, connectLiveData } from './state.js';
+import { createDashInput } from './input.js';
+import {
+  doorLabels,
+  gears,
+  transferModes,
+  createVehicleSource,
+  formatElapsed,
+  formatHeading,
+  formatMiles,
+  formatMpg,
+  formatTemp,
+  selectMessages,
+  selectService,
+} from './state.js';
 
+const STAGE_W = 1920;
+const STAGE_H = 480;
 const params = new URLSearchParams(location.search);
-if (params.get('theme') === 'dark') document.body.classList.add('dark');
+if (params.get('theme') === 'dark') {
+  document.documentElement.classList.add('dark');
+  document.body.classList.add('dark');
+}
 if (params.has('kiosk')) document.body.classList.add('kiosk');
 
-const state = structuredClone(defaultState);
+let dashInput;
+const source = createVehicleSource({
+  url: params.get('ws') || '',
+  onInput: (action, value) => dashInput?.dispatch(action, value),
+});
+const state = source.state;
 
 const ICONS = {
   head: '<path d="M10 6c-4 0-6 3-6 6s2 6 6 6c2 0 3-1 3-3V9c0-2-1-3-3-3z"/><path d="M16 8h5M16 12h5M16 16h5"/>',
@@ -18,36 +41,58 @@ const ICONS = {
   washer: '<path d="M3 17c2-7 16-7 18 0z"/><path d="M12 6c-1.5 2-2 3-2 4a2 2 0 0 0 4 0c0-1-.5-2-2-4z"/>',
   brakeLamp: '<circle cx="12" cy="12" r="4.5"/><path d="M12 10v3M12 15.2v.1"/><path d="M5 7a8 8 0 0 0 0 10M19 7a8 8 0 0 1 0 10"/>',
   oil: '<path d="M4 11h11l3-3h3l-3 5v4a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2z"/><path d="M8 8h4"/>',
+  airbag: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="9.2" r="1.7"/><path d="M8.8 16.2c.7-2 1.8-3 3.2-3s2.5 1 3.2 3"/>',
+  brake: '<circle cx="12" cy="12" r="8"/><path d="M12 8.2v4.6M12 15.6v.2"/>',
+  checkGauges: '<path d="M5 16a7 7 0 1 1 14 0"/><path d="M12 13.2l3.2-3.2"/><path d="M7 18h10"/>',
+  lowFuel: '<path d="M6 19V6h8v13"/><path d="M14 9h2.2L18 11.2V17h-4"/><path d="M7.5 19h6"/>',
   lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
   unlock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 7.5-2"/>',
 };
-const svg = (name) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>`;
+const svg = (name) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>`;
 
 const WARNING_ICONS = [
   ['head', (s) => s.lights.head || s.lights.high, (s) => (s.lights.high ? 'blue' : 'green')],
-  ['fog', (s) => s.lights.fog, () => 'green'],
+  ['fog', (s) => s.lights.fog, () => 'yellow'],
   ['seatbelt', (s) => s.warnings.seatbelt, () => 'red'],
-  ['engine', (s) => s.warnings.engine, () => 'amber'],
-  ['coolant', (s) => s.warnings.coolant, () => 'red'],
-  ['oil', (s) => s.warnings.oil, () => 'red'],
+  ['engine', (s) => s.warnings.engine, () => 'yellow'],
+  ['coolant', (s) => s.warnings.coolant, () => 'yellow'],
+  ['oil', (s) => s.warnings.oil, () => 'yellow'],
+  ['checkGauges', (s) => s.warnings.checkGauges, () => 'red'],
+  ['airbag', (s) => s.warnings.airbag, () => 'red'],
+  ['abs', (s) => s.warnings.abs, () => 'yellow'],
+  ['brake', (s) => s.warnings.brake, () => 'red'],
+  ['lowFuel', (s) => s.warnings.lowFuel, () => 'yellow'],
+  ['service4wd', (s) => s.warnings.service4wd, () => 'yellow'],
   ['washer', (s) => s.warnings.washer, () => 'amber'],
   ['brakeLamp', (s) => s.warnings.brakeLamp, () => 'amber'],
 ];
+const TEXT_TELLTALES = { abs: 'ABS', service4wd: '4WD' };
+
+const GEAR_COLOR = { P: 'red', R: 'green', N: 'yellow', D: 'green', 1: 'yellow', 2: 'yellow' };
 
 const $ = (id) => document.getElementById(id);
 const warningsEl = $('warnings');
 const warningNodes = WARNING_ICONS.map(([name]) => {
   const d = document.createElement('div');
   d.className = 'wicon';
-  d.innerHTML = svg(name);
+  d.innerHTML = TEXT_TELLTALES[name] ? `<b class="wtxt">${TEXT_TELLTALES[name]}</b>` : svg(name);
   warningsEl.appendChild(d);
   return d;
 });
 const gearsEl = $('gears');
-const gearNodes = ['P', 'R', 'N', 'D', '3', '2', '1'].map((g) => {
+const gearNodes = gears.map((g) => {
   const s = document.createElement('span');
   s.textContent = g;
   gearsEl.appendChild(s);
+  return s;
+});
+const tcaseEl = $('tcase');
+const tcaseNodes = transferModes.map((mode) => {
+  const s = document.createElement('span');
+  s.textContent = mode.label;
+  s.title = mode.name;
+  s.dataset.id = mode.id;
+  tcaseEl.appendChild(s);
   return s;
 });
 
@@ -61,16 +106,18 @@ renderer.shadowMap.enabled = false;
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(24, 1, 0.1, 100);
-camera.position.set(5.6, 2.3, -5.9);
+const homeOffset = new THREE.Vector3(4.7, 1.13, -4.93);
+camera.position.copy(homeOffset);
 
 const controls = new OrbitControls(camera, canvas);
-controls.target.set(0, 0.95, 0);
+controls.target.set(0, 0, 0);
 controls.enableZoom = false;
 controls.enablePan = false;
 controls.enableDamping = true;
 controls.minPolarAngle = THREE.MathUtils.degToRad(62);
 controls.maxPolarAngle = THREE.MathUtils.degToRad(88);
 controls.autoRotate = false;
+controls.enableKeys = false;
 
 scene.add(new THREE.HemisphereLight(0xffffff, 0xb8bcc4, 1.25));
 const sun = new THREE.DirectionalLight(0xffffff, 1.9);
@@ -105,24 +152,97 @@ function radialTexture() {
   return new THREE.CanvasTexture(c);
 }
 
+const frameCorner = new THREE.Vector3();
+
+function modelCorners() {
+  const corners = [];
+  jeep.root.updateWorldMatrix(true, true);
+  jeep.root.traverse((node) => {
+    if (!node.isMesh || !node.geometry) return;
+    const mats = Array.isArray(node.material) ? node.material : [node.material];
+    if (mats.some((m) => m && m.transparent)) return;
+    if (!node.geometry.boundingBox) node.geometry.computeBoundingBox();
+    const bb = node.geometry.boundingBox;
+    for (const x of [bb.min.x, bb.max.x]) {
+      for (const y of [bb.min.y, bb.max.y]) {
+        for (const z of [bb.min.z, bb.max.z]) {
+          corners.push(new THREE.Vector3(x, y, z).applyMatrix4(node.matrixWorld));
+        }
+      }
+    }
+  });
+  return corners;
+}
+
+function frameJeep() {
+  const corners = modelCorners();
+  if (!corners.length) return;
+  const center = new THREE.Vector3();
+  for (const corner of corners) center.add(corner);
+  center.multiplyScalar(1 / corners.length);
+  const dir = homeOffset.clone().normalize();
+  const insetX = 0.045;
+  const insetTop = 0.07;
+  const insetBottom = 0.09;
+  const fits = (dist) => {
+    camera.position.copy(center).addScaledVector(dir, dist);
+    camera.lookAt(center);
+    camera.updateMatrixWorld();
+    for (const corner of corners) {
+      frameCorner.copy(corner).project(camera);
+      if (frameCorner.z < -1 || frameCorner.z > 1) return false;
+      if (frameCorner.x < -1 + insetX || frameCorner.x > 1 - insetX) return false;
+      if (frameCorner.y < -1 + insetBottom || frameCorner.y > 1 - insetTop) return false;
+    }
+    return true;
+  };
+  const span = corners.reduce((m, c) => Math.max(m, c.distanceTo(center)), 0);
+  let lo = 0.2;
+  let hi = Math.max(span * 12, 2);
+  if (!fits(hi)) return;
+  for (let i = 0; i < 24; i++) {
+    const mid = (lo + hi) / 2;
+    if (fits(mid)) hi = mid;
+    else lo = mid;
+  }
+  fits(hi);
+  controls.target.copy(center);
+  controls.update();
+}
+
 function resize() {
   const r = canvas.parentElement.getBoundingClientRect();
   const stage = $('stage');
   const scale = stage.getBoundingClientRect().width / stage.offsetWidth || 1;
-  const w = r.width / scale;
-  const h = r.height / scale;
+  const w = Math.max(1, r.width / scale);
+  const h = Math.max(1, r.height / scale);
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
+  frameJeep();
+}
+
+function isBarViewport() {
+  if (params.has('kiosk') || document.body.classList.contains('kiosk')) return true;
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  return h > 0 && w / h >= 3.5 && h <= 560;
 }
 
 function fitStage() {
-  const stage = $('stage');
-  const avail = window.innerWidth - (document.body.classList.contains('kiosk') ? 0 : 0);
-  const scale = Math.min(1, avail / 1292);
-  stage.style.transform = `scale(${scale})`;
-  stage.parentElement.style.height = `${400 * scale + (document.body.classList.contains('kiosk') ? 0 : 32)}px`;
-  stage.style.marginBottom = '0';
+  const bar = isBarViewport();
+  document.documentElement.classList.toggle('bar', bar);
+  const debug = $('debug');
+  const debugH = bar ? 0 : debug.getBoundingClientRect().height;
+  const pad = bar ? 0 : 16;
+  const availW = window.innerWidth;
+  const availH = Math.max(160, window.innerHeight - debugH - pad);
+  const scale = Math.min(availW / STAGE_W, availH / STAGE_H);
+  const fit = $('fit');
+  fit.style.width = `${STAGE_W * scale}px`;
+  fit.style.height = `${STAGE_H * scale}px`;
+  $('stage').style.transform = `scale(${scale})`;
+  controls.enabled = !bar;
   resize();
 }
 window.addEventListener('resize', fitStage);
@@ -133,38 +253,237 @@ for (const key of Object.keys(doorLabels)) {
   const n = document.createElement('div');
   n.className = 'callout';
   n.style.display = 'none';
-  n.innerHTML = `<small>Open</small><b>${doorLabels[key]}</b><div class="stem"></div>`;
+  n.innerHTML = `<div class="plate"><small>Open</small><b>${doorLabels[key]}</b></div><div class="stem"></div>`;
   calloutsEl.appendChild(n);
   calloutNodes[key] = n;
 }
 
-function render(state) {
-  gearNodes.forEach((n) => n.classList.toggle('on', n.textContent === state.gear));
-  $('fuelFill').style.width = `${state.fuelPct}%`;
-  $('fuelPct').textContent = `${Math.round(state.fuelPct)}%`;
-  document.querySelector('.fuel').classList.toggle('low', state.fuelPct < 12);
-  $('lockState').innerHTML = svg(state.locked ? 'lock' : 'unlock');
-  $('compass').textContent = state.heading;
-  $('outsideTemp').textContent = `${Math.round(state.outsideF)}°F`;
-  $('driveMode').textContent = state.driveMode;
-  $('serviceMiles').textContent = Math.round(state.serviceMiles).toLocaleString();
-  $('coolant').textContent = Math.round(state.coolantF);
-  $('volts').textContent = state.volts.toFixed(1);
-  $('range').textContent = Math.round(state.range);
-  const svc = document.getElementById('serviceMiles').closest('.card');
-  svc.classList.toggle('alert', state.serviceMiles <= 0);
-  WARNING_ICONS.forEach(([, active, color], i) => {
-    const on = active(state);
-    warningNodes[i].className = `wicon${on ? ` on ${color(state)}` : ''}`;
+const messagesEl = $('messages');
+const MAX_MESSAGES = 5;
+
+function renderMessages(list) {
+  messagesEl.replaceChildren();
+  if (!list.length) {
+    const n = document.createElement('div');
+    n.className = 'msg ok';
+    n.textContent = 'No warnings';
+    messagesEl.appendChild(n);
+    return;
+  }
+  for (const msg of list.slice(0, MAX_MESSAGES)) {
+    const n = document.createElement('div');
+    n.className = `msg ${msg.level}`;
+    n.textContent = msg.text;
+    messagesEl.appendChild(n);
+  }
+  if (list.length > MAX_MESSAGES) {
+    const n = document.createElement('div');
+    n.className = 'msg more';
+    n.textContent = `+${list.length - MAX_MESSAGES} more`;
+    messagesEl.appendChild(n);
+  }
+}
+
+function renderService(service) {
+  const el = $('service');
+  el.className = `service ${service.level}`;
+  el.replaceChildren();
+  const k = document.createElement('span');
+  k.className = 'k';
+  k.textContent = service.label;
+  const b = document.createElement('b');
+  b.textContent = service.value;
+  el.append(k, b);
+  if (service.unit) {
+    const u = document.createElement('span');
+    u.className = 'u';
+    u.textContent = service.unit;
+    b.append(u);
+  }
+}
+
+const TRIP_PAGES = [
+  { id: 'compass', label: 'Compass' },
+  { id: 'economy', label: 'Fuel economy' },
+  { id: 'range', label: 'Miles to empty' },
+  { id: 'elapsed', label: 'Elapsed time' },
+  { id: 'summary', label: 'Trip' },
+];
+const TRIP_KEY = 'vic.tripPage';
+
+function storedTripPage() {
+  try {
+    const id = localStorage.getItem(TRIP_KEY);
+    const index = TRIP_PAGES.findIndex((page) => page.id === id);
+    return index >= 0 ? index : 0;
+  } catch {
+    return 0;
+  }
+}
+
+let tripPage = storedTripPage();
+let tripMenu = false;
+let tripCursor = tripPage;
+
+function rememberTripPage() {
+  try { localStorage.setItem(TRIP_KEY, TRIP_PAGES[tripPage].id); } catch { /* private mode */ }
+}
+
+function readout(value, label, alert) {
+  const el = document.createElement('div');
+  el.className = `readout${alert ? ' alert' : ''}`;
+  const b = document.createElement('b');
+  b.textContent = value;
+  const s = document.createElement('span');
+  s.textContent = label;
+  el.append(b, s);
+  return el;
+}
+
+function tripFields(next) {
+  return {
+    heading: formatHeading(next),
+    temp: formatTemp(next.outsideF),
+    avg: formatMpg(next.avgMpg),
+    inst: formatMpg(next.instMpg),
+    range: formatMiles(next.range),
+    rangeAlert: Number(next.range) < 40,
+    elapsed: formatElapsed(next.elapsedSec),
+  };
+}
+
+function fillTripPage(host, pageId, fields) {
+  const page = document.createElement('div');
+  if (pageId === 'compass') {
+    page.className = 'trip-page dual';
+    page.append(readout(fields.heading, 'Compass'), readout(fields.temp, 'Outside'));
+  } else if (pageId === 'economy') {
+    page.className = 'trip-page dual';
+    page.append(readout(fields.avg, 'Avg mpg'), readout(fields.inst, 'Instant mpg'));
+  } else if (pageId === 'range') {
+    page.className = 'trip-page hero';
+    page.append(readout(fields.range, 'Miles to empty', fields.rangeAlert));
+  } else if (pageId === 'elapsed') {
+    page.className = 'trip-page hero';
+    page.append(readout(fields.elapsed, 'Elapsed'));
+  } else {
+    page.className = 'trip-page summary';
+    page.append(
+      readout(fields.heading, 'Compass'),
+      readout(fields.temp, 'Outside'),
+      readout(fields.avg, 'Avg mpg'),
+      readout(fields.inst, 'Instant'),
+      readout(fields.range, 'To empty', fields.rangeAlert),
+      readout(fields.elapsed, 'Elapsed'),
+    );
+  }
+  host.replaceChildren(page);
+}
+
+function fillTripMenu(host) {
+  const menu = document.createElement('div');
+  menu.className = 'trip-menu';
+  menu.setAttribute('role', 'listbox');
+  menu.setAttribute('aria-label', 'Trip pages');
+  const k = document.createElement('div');
+  k.className = 'k';
+  k.textContent = 'Trip';
+  menu.append(k);
+  TRIP_PAGES.forEach((page, index) => {
+    const item = document.createElement('div');
+    item.className = `trip-item${index === tripCursor ? ' on' : ''}`;
+    item.setAttribute('role', 'option');
+    item.setAttribute('aria-selected', index === tripCursor ? 'true' : 'false');
+    item.textContent = page.label;
+    menu.append(item);
   });
-  jeep.setState(state);
+  host.replaceChildren(menu);
+}
+
+function renderTrip(next) {
+  const host = $('tripView');
+  const fields = tripFields(next);
+  if (tripMenu) fillTripMenu(host);
+  else fillTripPage(host, TRIP_PAGES[tripPage].id, fields);
+  const dots = $('tripDots');
+  dots.replaceChildren();
+  const shown = tripMenu ? tripCursor : tripPage;
+  TRIP_PAGES.forEach((page, index) => {
+    const dot = document.createElement('i');
+    if (index === shown) dot.className = 'on';
+    dot.title = page.label;
+    dots.append(dot);
+  });
+  $('trip').setAttribute('aria-label', tripMenu ? 'Trip menu' : TRIP_PAGES[tripPage].label);
+}
+
+function onDashAction(action) {
+  const count = TRIP_PAGES.length;
+  if (action === 'next' || action === 'prev') {
+    const step = action === 'next' ? 1 : -1;
+    tripPage = (tripPage + step + count) % count;
+    tripCursor = tripPage;
+    rememberTripPage();
+  } else if (action === 'up' || action === 'down') {
+    if (!tripMenu) {
+      tripMenu = true;
+      tripCursor = tripPage;
+    }
+    const step = action === 'down' ? 1 : -1;
+    tripCursor = (tripCursor + step + count) % count;
+  } else if (action === 'select') {
+    if (!tripMenu) return;
+    tripPage = tripCursor;
+    tripMenu = false;
+    rememberTripPage();
+  } else if (action === 'menu') {
+    tripMenu = !tripMenu;
+    tripCursor = tripPage;
+  }
+  renderTrip(state);
+}
+
+function applyBrightness(value) {
+  const stage = $('stage');
+  if (value >= 0.999) {
+    stage.classList.remove('dim');
+    stage.style.removeProperty('--screen-brightness');
+    return;
+  }
+  stage.classList.add('dim');
+  stage.style.setProperty('--screen-brightness', String(value));
+}
+
+function render(next) {
+  gearNodes.forEach((n) => {
+    const on = n.textContent === next.gear;
+    const color = GEAR_COLOR[n.textContent] || '';
+    n.className = on ? `on${color ? ` ${color}` : ''}` : '';
+  });
+  tcaseNodes.forEach((n) => {
+    const mode = transferModes.find((m) => m.id === n.dataset.id);
+    const on = mode.id === next.transferCase;
+    n.className = on ? `on ${mode.color}` : '';
+  });
+  $('fuelFill').style.width = `${Math.max(0, Math.min(100, next.fuelPct))}%`;
+  $('fuelPct').textContent = `${Math.round(next.fuelPct)}%`;
+  document.querySelector('.fuel').classList.toggle('low', next.fuelPct < 12);
+  $('lockState').innerHTML = svg(next.locked ? 'lock' : 'unlock');
+  renderTrip(next);
+  renderMessages(selectMessages(next));
+  renderService(selectService(next));
+  WARNING_ICONS.forEach(([, active, color], i) => {
+    const on = active(next);
+    warningNodes[i].className = `wicon${on ? ` on ${color(next)}` : ''}`;
+  });
+  jeep.setState(next);
 }
 
 function updateClock() {
   const d = new Date();
   let h = d.getHours() % 12 || 12;
   const m = String(d.getMinutes()).padStart(2, '0');
-  $('clock').textContent = `${h}:${m}${d.getHours() >= 12 ? 'pm' : 'am'}`;
+  $('clock').textContent = `${h}:${m} ${d.getHours() >= 12 ? 'PM' : 'AM'}`;
 }
 setInterval(updateClock, 1000);
 updateClock();
@@ -178,8 +497,11 @@ function updateCallouts() {
     node.style.display = open ? 'flex' : 'none';
     if (!open) continue;
     tmp.copy(jeep.anchors[key]).project(camera);
-    node.style.left = `${(tmp.x * 0.5 + 0.5) * w}px`;
-    node.style.top = `${(-tmp.y * 0.5 + 0.5) * h - 4}px`;
+    const half = Math.max(70, node.offsetWidth / 2);
+    const x = Math.min(w - half - 6, Math.max(half + 6, (tmp.x * 0.5 + 0.5) * w));
+    const y = Math.min(h - 8, Math.max(node.offsetHeight + 4, (-tmp.y * 0.5 + 0.5) * h - 2));
+    node.style.left = `${x}px`;
+    node.style.top = `${y}px`;
   }
 }
 
@@ -224,15 +546,30 @@ function buildDebug() {
     fs.appendChild(s);
     host.appendChild(fs);
   };
-  sel('Gear', 'gear', ['P', 'R', 'N', 'D', '3', '2', '1']);
-  sel('Drive mode', 'driveMode', ['2WD', '4WD Hi', '4WD Lo', 'Full time', 'Part time']);
+  sel('Gear', 'gear', gears);
+  sel('Transfer case', 'transferCase', transferModes.map((m) => m.id));
 }
 
-window.vic = { state, render: () => render(state), mergeState: (p) => { mergeState(state, p); render(state); } };
+dashInput = createDashInput((action, value) => {
+  if (action === 'brightness') applyBrightness(value);
+  else onDashAction(action);
+});
 
-if (params.get('ws')) connectLiveData(params.get('ws'), state, () => render(state));
+window.dashInput = dashInput;
+window.vic = {
+  state,
+  source,
+  render: () => render(state),
+  mergeState: (patch) => source.apply(patch),
+  ready: jeep.ready,
+  get tripPage() { return TRIP_PAGES[tripPage].id; },
+  get tripMenu() { return tripMenu; },
+  get tripCursor() { return TRIP_PAGES[tripCursor].id; },
+};
 
+source.subscribe(() => render(state));
 buildDebug();
 render(state);
 fitStage();
+jeep.ready.then(() => frameJeep());
 tick();
