@@ -3,6 +3,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { createJeep, resolveBodyColor } from './jeep.js';
 import {
   doorLabels,
+  transferModes,
   createVehicleSource,
   formatElapsed,
   formatHeading,
@@ -41,14 +42,16 @@ const svg = (name) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor
 
 const WARNING_ICONS = [
   ['head', (s) => s.lights.head || s.lights.high, (s) => (s.lights.high ? 'blue' : 'green')],
-  ['fog', (s) => s.lights.fog, () => 'green'],
+  ['fog', (s) => s.lights.fog, () => 'yellow'],
   ['seatbelt', (s) => s.warnings.seatbelt, () => 'red'],
-  ['engine', (s) => s.warnings.engine, () => 'amber'],
-  ['coolant', (s) => s.warnings.coolant, () => 'red'],
-  ['oil', (s) => s.warnings.oil, () => 'red'],
+  ['engine', (s) => s.warnings.engine, () => 'yellow'],
+  ['coolant', (s) => s.warnings.coolant, () => 'yellow'],
+  ['oil', (s) => s.warnings.oil, () => 'yellow'],
   ['washer', (s) => s.warnings.washer, () => 'amber'],
   ['brakeLamp', (s) => s.warnings.brakeLamp, () => 'amber'],
 ];
+
+const GEAR_COLOR = { P: 'red', R: 'green', N: 'yellow', D: 'green', 1: 'yellow', 2: 'yellow' };
 
 const $ = (id) => document.getElementById(id);
 const warningsEl = $('warnings');
@@ -64,6 +67,15 @@ const gearNodes = ['P', 'R', 'N', 'D', '3', '2', '1'].map((g) => {
   const s = document.createElement('span');
   s.textContent = g;
   gearsEl.appendChild(s);
+  return s;
+});
+const tcaseEl = $('tcase');
+const tcaseNodes = transferModes.map((mode) => {
+  const s = document.createElement('span');
+  s.textContent = mode.label;
+  s.title = mode.name;
+  s.dataset.id = mode.id;
+  tcaseEl.appendChild(s);
   return s;
 });
 
@@ -213,7 +225,16 @@ function renderService(service) {
 }
 
 function render(next) {
-  gearNodes.forEach((n) => n.classList.toggle('on', n.textContent === next.gear));
+  gearNodes.forEach((n) => {
+    const on = n.textContent === next.gear;
+    const color = GEAR_COLOR[n.textContent] || '';
+    n.className = on ? `on${color ? ` ${color}` : ''}` : '';
+  });
+  tcaseNodes.forEach((n) => {
+    const mode = transferModes.find((m) => m.id === n.dataset.id);
+    const on = mode.id === next.transferCase;
+    n.className = on ? `on ${mode.color}` : '';
+  });
   $('fuelFill').style.width = `${Math.max(0, Math.min(100, next.fuelPct))}%`;
   $('fuelPct').textContent = `${Math.round(next.fuelPct)}%`;
   document.querySelector('.fuel').classList.toggle('low', next.fuelPct < 12);
@@ -302,7 +323,7 @@ function buildDebug() {
     host.appendChild(fs);
   };
   sel('Gear', 'gear', ['P', 'R', 'N', 'D', '3', '2', '1']);
-  sel('Drive mode', 'driveMode', ['2WD', '4WD Hi', '4WD Lo', 'Full time', 'Part time']);
+  sel('Transfer case', 'transferCase', transferModes.map((m) => m.id));
 }
 
 window.vic = {

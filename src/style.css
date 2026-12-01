@@ -9,6 +9,7 @@
   --warn: #e0a100;
   --bad: #e31937;
   --accent: #3e6ae1;
+  --lamp-yellow: #e2b000;
   --chip-amber: #f0b429;
   --chip-amber-fg: #1a1204;
   --chip-red: #c8102e;
@@ -25,6 +26,7 @@ html.dark, body.dark {
   --warn: #ffc44d;
   --bad: #ff5a6e;
   --accent: #8eb0ff;
+  --lamp-yellow: #ffe14a;
   --chip-amber: #f0b429;
   --chip-amber-fg: #1a1204;
   --chip-red: #e31937;
@@ -93,6 +95,7 @@ body { user-select: none; }
 }
 .wicon svg { width: 100%; height: 100%; }
 .wicon.on.green { color: var(--ok); }
+.wicon.on.yellow { color: var(--lamp-yellow); }
 .wicon.on.amber { color: var(--warn); }
 .wicon.on.red { color: var(--bad); }
 .wicon.on.blue { color: var(--accent); }
@@ -109,6 +112,9 @@ body { user-select: none; }
 .gears { display: flex; align-items: baseline; gap: 14px; font-weight: 650; color: var(--idle); }
 .gears span { font-size: 22px; font-weight: 650; }
 .gears span.on { font-size: 42px; font-weight: 750; color: var(--fg); letter-spacing: -0.03em; }
+.gears span.on.red { color: var(--bad); }
+.gears span.on.green { color: var(--ok); }
+.gears span.on.yellow { color: var(--lamp-yellow); }
 .fuel { display: flex; align-items: center; gap: 10px; color: var(--fg); }
 .fuel-label { font-size: 16px; font-weight: 750; letter-spacing: .14em; color: var(--muted); }
 .fuel-bar { width: 112px; height: 22px; border: 2px solid var(--fg); border-radius: 4px; padding: 2px; }
@@ -162,13 +168,35 @@ html.dark .callout small, body.dark .callout small { color: var(--warn); }
   grid-area: status;
   display: flex;
   flex-direction: column;
-  justify-content: center;
   gap: 12px;
-  padding: 16px 18px 16px 6px;
+  padding: 14px 18px 16px 6px;
   min-width: 0;
   min-height: 0;
 }
-#messages { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.tcase {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 4px;
+  padding: 2px 2px 0;
+}
+.tcase span {
+  font-size: 16px;
+  font-weight: 750;
+  letter-spacing: 0.01em;
+  color: var(--idle);
+}
+.tcase span.on { font-size: 22px; font-weight: 800; }
+.tcase span.on.green { color: var(--ok); }
+.tcase span.on.yellow { color: var(--lamp-yellow); }
+#messages {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  min-height: 0;
+}
 .msg {
   font-size: 26px;
   font-weight: 750;
@@ -179,6 +207,7 @@ html.dark .callout small, body.dark .callout small { color: var(--warn); }
   color: var(--chip-amber-fg);
   background: var(--chip-amber);
 }
+.msg.yellow { color: var(--chip-amber-fg); background: var(--chip-amber); }
 .msg.red { color: var(--chip-red-fg); background: var(--chip-red); }
 .msg.ok {
   background: transparent;
@@ -228,7 +257,7 @@ html.dark .callout small, body.dark .callout small { color: var(--warn); }
   min-height: 0;
   display: grid;
   grid-template-columns: 1fr 1fr;
-  grid-template-rows: 1.2fr 1fr 1fr;
+  grid-template-rows: 1fr 1fr 1fr;
   align-items: stretch;
   padding: 12px 28px 14px 32px;
   column-gap: 18px;
@@ -242,17 +271,17 @@ html.dark .callout small, body.dark .callout small { color: var(--warn); }
   min-width: 0;
 }
 .readout b {
-  font-size: 64px;
+  font-size: 42px;
   font-weight: 700;
-  letter-spacing: -0.04em;
-  line-height: 0.88;
+  letter-spacing: -0.03em;
+  line-height: 0.9;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-#trip .readout:nth-child(-n + 2) b { font-size: 84px; }
+#trip .readout:nth-child(-n + 2) b { font-size: 54px; }
 .readout span {
-  margin-top: 6px;
-  font-size: 22px;
+  margin-top: 4px;
+  font-size: 16px;
   font-weight: 750;
   letter-spacing: .08em;
   text-transform: uppercase;

@@ -2,7 +2,7 @@
 
 A vehicle information screen for a 1997 Jeep Grand Cherokee ZJ, laid out for an 8.8-inch 1920×480 bar mounted horizontally in the VIC opening. The left side is the VIC: a 3D Jeep, open-door callouts, warning and service messages, and the lamp telltales. The right side is the overhead trip computer: compass, outside temperature, average and instant fuel economy, distance to empty, and elapsed time.
 
-The screen runs on simulated data from `src/state.js`. That module is the snapshot a later local feed can fill by calling `source.apply(partial)` with the same fields. Live values from the CCD bus and OBD-II are not wired up.
+The screen runs on simulated data from `src/state.js`. That module is the snapshot a later local feed can fill by calling `source.apply(partial)` with the same fields, including `transferCase` (`2WD`, `4PT`, `4Hi`, `N`, `4Lo`). Live values from the CCD bus and OBD-II are not wired up.
 
 ## Run it
 

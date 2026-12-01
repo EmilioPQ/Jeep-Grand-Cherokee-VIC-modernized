@@ -8,6 +8,7 @@ export const defaultState = {
   locked: true,
   gear: 'P',
   driveMode: '2WD',
+  transferCase: '2WD',
   lights: { head: false, fog: false, high: false },
   warnings: { seatbelt: false, engine: false, coolant: false, washer: false, brakeLamp: false, oil: false },
   fuelPct: 62,
@@ -37,11 +38,19 @@ const POINTS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 
 const WARNING_MESSAGES = [
   ['seatbelt', 'red', 'Seat belt'],
-  ['engine', 'amber', 'Check engine'],
-  ['coolant', 'red', 'Coolant'],
-  ['oil', 'red', 'Oil pressure'],
+  ['engine', 'yellow', 'Check engine'],
+  ['coolant', 'yellow', 'Coolant'],
+  ['oil', 'yellow', 'Oil pressure'],
   ['washer', 'amber', 'Washer fluid'],
   ['brakeLamp', 'amber', 'Brake lamp'],
+];
+
+export const transferModes = [
+  { id: '2WD', label: '2WD', color: 'green', name: '2WD' },
+  { id: '4PT', label: '4PT', color: 'yellow', name: '4WD part-time' },
+  { id: '4Hi', label: '4HI', color: 'green', name: '4WD high' },
+  { id: 'N', label: 'N', color: 'yellow', name: 'Neutral' },
+  { id: '4Lo', label: '4LO', color: 'yellow', name: '4Lo' },
 ];
 
 export function mergeState(target, patch) {

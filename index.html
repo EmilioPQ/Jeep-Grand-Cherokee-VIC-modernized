@@ -35,6 +35,7 @@
             <div id="callouts"></div>
           </main>
           <div id="statuscol">
+            <div id="tcase" class="tcase" aria-label="Transfer case"></div>
             <div id="messages"></div>
             <div id="service" class="service"></div>
           </div>
@@ -72,7 +73,7 @@
 
   <section id="debug">
     <h2>Simulated vehicle data</h2>
-    <p class="hint">The glass is 1920×480. Trip figures live on the same snapshot as the VIC (<code>avgMpg</code>, <code>instMpg</code>, <code>elapsedSec</code>, <code>range</code>, <code>outsideF</code>, <code>heading</code>). A later local feed can push that JSON through <code>source.apply</code>.</p>
+    <p class="hint">The glass is 1920×480. Trip figures and <code>transferCase</code> (<code>2WD</code>, <code>4PT</code>, <code>4Hi</code>, <code>N</code>, <code>4Lo</code>) live on the same snapshot. A later local feed can push that JSON through <code>source.apply</code>.</p>
     <div id="debugControls"></div>
   </section>
 
