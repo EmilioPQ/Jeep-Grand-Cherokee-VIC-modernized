@@ -114,9 +114,9 @@ function makeWheel() {
   return g;
 }
 
-const FACTORY_GRAY = 0x8f959b;
+const CLAY = 0xe4e4de;
 
-function createStandIn({ color = FACTORY_GRAY } = {}) {
+function createStandIn({ color = CLAY } = {}) {
   const root = new THREE.Group();
   const mat = bodyMaterial(color);
 
@@ -282,51 +282,104 @@ export function resolveBodyColor(params) {
     const hex = raw.trim().replace(/^#/, '');
     if (/^[0-9a-fA-F]{6}$/.test(hex)) return Number.parseInt(hex, 16);
   }
-  return FACTORY_GRAY;
+  return CLAY;
 }
 
-function solid(material) {
-  material.transparent = false;
-  material.opacity = 1;
-  material.depthWrite = true;
-  material.depthTest = true;
-  material.side = THREE.FrontSide;
-  material.alphaTest = 0;
-  return material;
+// Driver side is +X and the nose is +Z. Door shells extend back from the
+// front-edge hinge (local -Z); a negative Y rotation carries that shell
+// outward on the driver side. The liftgate hinge is its top edge.
+const DOOR_OPEN = THREE.MathUtils.degToRad(56);
+const LIFT_OPEN = THREE.MathUtils.degToRad(66);
+const DOOR_PARTS = [
+  { key: 'fl', node: 'door_FL', swing: -1 },
+  { key: 'fr', node: 'door_FR', swing: 1 },
+  { key: 'rl', node: 'door_RL', swing: -1 },
+  { key: 'rr', node: 'door_RR', swing: 1 },
+];
+
+function keepDoubleSided(name) {
+  return name === 'glass' || name === 'interior' || name.startsWith('cabin_');
 }
 
-function paintMaterial(color) {
-  return solid(new THREE.MeshStandardMaterial({
-    color,
-    roughness: 0.86,
-    metalness: 0,
-  }));
-}
-
-function wheelMaterial(color) {
-  const material = solid(new THREE.MeshStandardMaterial({ color, roughness: 1, metalness: 0 }));
-  material.side = THREE.DoubleSide;
-  return material;
-}
-
-function tireMaterial() {
-  return wheelMaterial(0x141516);
-}
-
-function rimMaterial() {
-  return wheelMaterial(0x2a2e32);
-}
-
-function highlightMaterial() {
-  return new THREE.MeshBasicMaterial({
-    color: 0xe0a100,
-    transparent: true,
-    opacity: 0,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-    polygonOffset: true,
-    polygonOffsetFactor: -2,
+function eachMaterial(root, fn) {
+  const seen = new Set();
+  root.traverse((node) => {
+    if (!node.isMesh || !node.material) return;
+    const list = Array.isArray(node.material) ? node.material : [node.material];
+    for (const material of list) {
+      if (!material || seen.has(material)) continue;
+      seen.add(material);
+      fn(material);
+    }
   });
+}
+
+function prepareMaterials(root, color) {
+  eachMaterial(root, (material) => {
+    const name = material.name || '';
+    if (name === 'glass') {
+      material.transparent = true;
+      material.depthWrite = false;
+      material.side = THREE.FrontSide;
+      return;
+    }
+    if (name === 'paint') material.color.setHex(color);
+    if (keepDoubleSided(name)) return;
+    material.side = THREE.FrontSide;
+    material.transparent = false;
+    material.opacity = 1;
+    material.depthWrite = true;
+  });
+}
+
+function findNode(root, name) {
+  let hinge = null;
+  let fallback = null;
+  root.traverse((node) => {
+    if (node.name !== name) return;
+    fallback = fallback || node;
+    if (node.position.lengthSq() > 1e-8) hinge = node;
+  });
+  return hinge || fallback;
+}
+
+function localBox(object) {
+  object.updateWorldMatrix(true, true);
+  const box = new THREE.Box3().setFromObject(object);
+  return box.applyMatrix4(new THREE.Matrix4().copy(object.matrixWorld).invert());
+}
+
+function addPin(parent, position) {
+  const pin = new THREE.Object3D();
+  pin.position.copy(position);
+  parent.add(pin);
+  return pin;
+}
+
+function lampMaterials(root, names) {
+  const materials = [];
+  const seen = new Set();
+  for (const name of names) {
+    const node = findNode(root, name);
+    if (!node) continue;
+    node.traverse((child) => {
+      if (!child.isMesh || !child.material) return;
+      const list = Array.isArray(child.material) ? child.material : [child.material];
+      for (const material of list) {
+        if (!material || seen.has(material)) continue;
+        seen.add(material);
+        materials.push(material);
+      }
+    });
+  }
+  return materials;
+}
+
+function setGlow(materials, on, color, intensity) {
+  for (const material of materials) {
+    material.emissive.setHex(on ? color : 0x000000);
+    material.emissiveIntensity = on ? intensity : 0;
+  }
 }
 
 function disposeTree(object) {
@@ -340,37 +393,6 @@ function disposeTree(object) {
   materials.forEach((m) => m.dispose());
 }
 
-// Doors and the liftgate are molded into `body`, so ajar states are
-// highlights sitting just off the shell rather than separate parts.
-function addHighlights(model) {
-  const panels = {};
-  const mark = (key, mesh, anchor) => {
-    model.add(mesh);
-    const pin = new THREE.Object3D();
-    pin.position.copy(anchor);
-    model.add(pin);
-    panels[key] = { mesh, pin };
-  };
-  const door = (w, h) => new THREE.PlaneGeometry(w, h);
-  const side = new THREE.Euler(0, Math.PI / 2, 0);
-  mark('fl', placed(door(1.85, 2.25), new THREE.Vector3(-2.7, 2.72, 3.15), side), new THREE.Vector3(-3.4, 3.98, 3.15));
-  mark('fr', placed(door(1.85, 2.25), new THREE.Vector3(2.7, 2.72, 3.15), side), new THREE.Vector3(3.4, 3.98, 3.15));
-  mark('rl', placed(door(1.75, 2.2), new THREE.Vector3(-2.7, 2.72, -0.75), side), new THREE.Vector3(-3.4, 3.98, -0.75));
-  mark('rr', placed(door(1.75, 2.2), new THREE.Vector3(2.7, 2.72, -0.75), side), new THREE.Vector3(3.4, 3.98, -0.75));
-  mark('liftgate', placed(new THREE.BoxGeometry(3.3, 2.35, 0.18), new THREE.Vector3(0, 3.15, -5.82), new THREE.Euler(0, 0, 0)), new THREE.Vector3(0, 4.5, -6.2));
-
-  return { panels };
-}
-
-function placed(geo, position, rotation) {
-  const mesh = new THREE.Mesh(geo, highlightMaterial());
-  mesh.position.copy(position);
-  mesh.rotation.copy(rotation);
-  mesh.visible = false;
-  mesh.renderOrder = 2;
-  return mesh;
-}
-
 function fitModel(model) {
   const size = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3());
   const length = Math.max(size.z, 0.001);
@@ -378,210 +400,72 @@ function fitModel(model) {
   model.rotation.y = Math.PI / 2;
 }
 
-const prepared = new WeakMap();
-
-// STL shells come in with random winding and no normals. Point every face
-// outward, then smooth only across edges shallower than the crease so panel
-// gaps stay sharp and the body does not look faceted or glassy.
-function prepareMesh(geometry, creaseDeg = 38) {
-  const key = creaseDeg;
-  let byAngle = prepared.get(geometry);
-  if (!byAngle) { byAngle = new Map(); prepared.set(geometry, byAngle); }
-  const cached = byAngle.get(key);
-  if (cached) return cached;
-  const CREASE = Math.cos(THREE.MathUtils.degToRad(creaseDeg));
-  const pos = geometry.attributes.position;
-  const index = geometry.index;
-  const triCount = index ? index.count / 3 : pos.count / 3;
-  const vertCount = pos.count;
-  const triAt = (t, k) => (index ? index.getX(t * 3 + k) : t * 3 + k);
-  let cx = 0, cy = 0, cz = 0;
-  for (let i = 0; i < vertCount; i++) { cx += pos.getX(i); cy += pos.getY(i); cz += pos.getZ(i); }
-  cx /= vertCount; cy /= vertCount; cz /= vertCount;
-  const faceN = new Float32Array(triCount * 3);
-  const flip = new Uint8Array(triCount);
-  const a = new THREE.Vector3();
-  const b = new THREE.Vector3();
-  const c = new THREE.Vector3();
-  const n = new THREE.Vector3();
-  const mid = new THREE.Vector3();
-  for (let t = 0; t < triCount; t++) {
-    a.fromBufferAttribute(pos, triAt(t, 0));
-    b.fromBufferAttribute(pos, triAt(t, 1));
-    c.fromBufferAttribute(pos, triAt(t, 2));
-    n.subVectors(b, a).cross(c.clone().sub(a));
-    if (n.lengthSq() > 1e-12) n.normalize();
-    mid.copy(a).add(b).add(c).multiplyScalar(1 / 3);
-    if (n.dot(mid.set(mid.x - cx, mid.y - cy, mid.z - cz)) < 0) {
-      flip[t] = 1;
-      n.negate();
-    }
-    faceN[t * 3] = n.x; faceN[t * 3 + 1] = n.y; faceN[t * 3 + 2] = n.z;
-  }
-  const facesOf = Array.from({ length: vertCount }, () => []);
-  for (let t = 0; t < triCount; t++) {
-    facesOf[triAt(t, 0)].push(t);
-    facesOf[triAt(t, 1)].push(t);
-    facesOf[triAt(t, 2)].push(t);
-  }
-  const cornerN = new Float32Array(triCount * 9);
-  const acc = new THREE.Vector3();
-  const seed = new THREE.Vector3();
-  const fn = new THREE.Vector3();
-  for (let t = 0; t < triCount; t++) {
-    seed.set(faceN[t * 3], faceN[t * 3 + 1], faceN[t * 3 + 2]);
-    for (let k = 0; k < 3; k++) {
-      acc.set(0, 0, 0);
-      for (const f of facesOf[triAt(t, k)]) {
-        fn.set(faceN[f * 3], faceN[f * 3 + 1], faceN[f * 3 + 2]);
-        if (fn.dot(seed) >= CREASE) acc.add(fn);
-      }
-      if (acc.lengthSq() < 1e-10) acc.copy(seed);
-      else acc.normalize();
-      const o = (t * 3 + k) * 3;
-      cornerN[o] = acc.x; cornerN[o + 1] = acc.y; cornerN[o + 2] = acc.z;
-    }
-  }
-  const result = { pos, triAt, triCount, flip, cornerN };
-  byAngle.set(key, result);
-  return result;
-}
-
-function trianglesOf(geometry, pick, creaseDeg = 38) {
-  const prep = prepareMesh(geometry, creaseDeg);
-  const { pos, triAt, triCount, flip, cornerN } = prep;
-  const positions = [];
-  const normals = [];
-  for (let t = 0; t < triCount; t++) {
-    const verts = [0, 1, 2].map((k) => {
-      const vi = triAt(t, k);
-      return [pos.getX(vi), pos.getY(vi), pos.getZ(vi)];
-    });
-    const x = (verts[0][0] + verts[1][0] + verts[2][0]) / 3;
-    const y = (verts[0][1] + verts[1][1] + verts[2][1]) / 3;
-    const z = (verts[0][2] + verts[1][2] + verts[2][2]) / 3;
-    if (!pick(x, y, z)) continue;
-    const order = flip[t] ? [0, 2, 1] : [0, 1, 2];
-    for (const k of order) {
-      positions.push(verts[k][0], verts[k][1], verts[k][2]);
-      const o = (t * 3 + k) * 3;
-      normals.push(cornerN[o], cornerN[o + 1], cornerN[o + 2]);
-    }
-  }
-  if (!positions.length) return null;
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
-  return geo;
-}
-
-function replaceWithParts(mesh, parts) {
-  const parent = mesh.parent;
-  parent.remove(mesh);
-  mesh.geometry.dispose();
-  if (mesh.material && mesh.material.dispose) mesh.material.dispose();
-  for (const [name, geo, material] of parts) {
-    if (!geo) continue;
-    const part = new THREE.Mesh(geo, material);
-    part.name = name;
-    parent.add(part);
-  }
-}
-
-function paintBody(mesh, paint) {
-  const box = new THREE.Box3().setFromObject(mesh);
-  const geo = trianglesOf(mesh.geometry, () => true);
-  replaceWithParts(mesh, [['body', geo, paint]]);
-  return box;
-}
-
-function extractWheel(geometry, pick) {
-  const pos = geometry.attributes.position;
-  const index = geometry.index;
-  const triCount = index ? index.count / 3 : pos.count / 3;
-  const map = new Map();
-  const positions = [];
-  const indices = [];
-  const use = (vi) => {
-    let id = map.get(vi);
-    if (id === undefined) {
-      id = positions.length / 3;
-      map.set(vi, id);
-      positions.push(pos.getX(vi), pos.getY(vi), pos.getZ(vi));
-    }
-    return id;
-  };
-  for (let t = 0; t < triCount; t++) {
-    const ids = [0, 1, 2].map((k) => (index ? index.getX(t * 3 + k) : t * 3 + k));
-    const x = (pos.getX(ids[0]) + pos.getX(ids[1]) + pos.getX(ids[2])) / 3;
-    const y = (pos.getY(ids[0]) + pos.getY(ids[1]) + pos.getY(ids[2])) / 3;
-    const z = (pos.getZ(ids[0]) + pos.getZ(ids[1]) + pos.getZ(ids[2])) / 3;
-    if (!pick(x, y, z)) continue;
-    indices.push(use(ids[0]), use(ids[1]), use(ids[2]));
-  }
-  if (!indices.length) return null;
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geo.setIndex(indices);
-  geo.computeVertexNormals();
-  return geo;
-}
-
-function splitWheel(mesh, tire, rim) {
-  const box = new THREE.Box3().setFromObject(mesh);
-  const cy = (box.min.y + box.max.y) / 2;
-  const cz = (box.min.z + box.max.z) / 2;
-  const radius = Math.max(box.max.y - box.min.y, box.max.z - box.min.z) / 2;
-  const tireR = radius * 0.68;
-  const rimGeo = extractWheel(mesh.geometry, (x, y, z) => Math.hypot(y - cy, z - cz) < tireR);
-  const tireGeo = extractWheel(mesh.geometry, (x, y, z) => Math.hypot(y - cy, z - cz) >= tireR);
-  replaceWithParts(mesh, [[mesh.name, tireGeo, tire], [`${mesh.name}_rim`, rimGeo, rim]]);
-}
-
-async function loadScannedJeep({ color }) {
+async function loadPreparedJeep({ color }) {
   const gltf = await new GLTFLoader().loadAsync(modelUrl);
   const model = gltf.scene;
-  const paint = paintMaterial(color);
-  const tire = tireMaterial();
-  const rim = rimMaterial();
-  const meshes = [];
-  model.traverse((node) => { if (node.isMesh) meshes.push(node); });
-  for (const mesh of meshes) {
-    const name = mesh.name || mesh.parent?.name || '';
-    if (name === 'body') paintBody(mesh, paint);
-    else if (/^wheel_/.test(name)) splitWheel(mesh, tire, rim);
+  prepareMaterials(model, color);
+
+  const doors = {};
+  const pins = {};
+  for (const part of DOOR_PARTS) {
+    const node = findNode(model, part.node);
+    if (!node) throw new Error(`missing ${part.node}`);
+    doors[part.key] = { node, swing: part.swing };
+    const box = localBox(node);
+    const x = part.swing < 0 ? box.max.x + 0.04 : box.min.x - 0.04;
+    pins[part.key] = addPin(node, new THREE.Vector3(x, box.max.y + 0.06, box.min.z * 0.7));
   }
-  const { panels } = addHighlights(model);
+
+  const lift = findNode(model, 'liftgate');
+  if (!lift) throw new Error('missing liftgate');
+  const liftBox = localBox(lift);
+  pins.liftgate = addPin(lift, new THREE.Vector3(0.42, liftBox.min.y * 0.62, liftBox.min.z - 0.04));
+
+  const lockPin = addPin(findNode(model, 'body') || model, new THREE.Vector3(0, 1.84, 0.1));
+  const headLamps = lampMaterials(model, ['headlight_L', 'headlight_R']);
+  const fogLamps = lampMaterials(model, ['fog_L', 'fog_R']);
+  const tailLamps = lampMaterials(model, ['taillight_L', 'taillight_R']);
+
   fitModel(model);
 
-  const keys = ['fl', 'fr', 'rl', 'rr', 'liftgate'];
+  const keys = [...DOOR_PARTS.map((part) => part.key), 'liftgate'];
   const target = {};
   const current = {};
-  keys.forEach((k) => { target[k] = 0; current[k] = 0; });
+  keys.forEach((key) => { target[key] = 0; current[key] = 0; });
   const anchors = {};
-  keys.concat('lock').forEach((k) => { anchors[k] = new THREE.Vector3(); });
-  const lockPin = new THREE.Object3D();
-  lockPin.position.set(0, 5.15, 0.2);
-  model.add(lockPin);
+  keys.concat('lock').forEach((key) => { anchors[key] = new THREE.Vector3(); });
 
   function setState(state) {
-    for (const k of keys) target[k] = state.doors[k] ? 1 : 0;
+    const doorState = state.doors || {};
+    for (const key of keys) target[key] = doorState[key] ? 1 : 0;
+    const lights = state.lights || {};
+    const hasHead = Object.prototype.hasOwnProperty.call(lights, 'head')
+      || Object.prototype.hasOwnProperty.call(lights, 'high');
+    if (hasHead) {
+      const on = !!(lights.head || lights.high);
+      const high = !!lights.high;
+      setGlow(headLamps, on, high ? 0xfff6df : 0xffe3a8, high ? 1.55 : 0.78);
+      setGlow(tailLamps, on, 0xff3a22, 1.8);
+    }
+    if (Object.prototype.hasOwnProperty.call(lights, 'fog')) {
+      setGlow(fogLamps, !!lights.fog, 0xffd36a, 0.95);
+    }
   }
 
   function update(dt) {
-    const k = 1 - Math.exp(-dt * 7);
+    const ease = 1 - Math.exp(-dt * 7);
     for (const key of keys) {
-      current[key] += (target[key] - current[key]) * k;
-      const v = current[key];
-      const mesh = panels[key].mesh;
-      mesh.visible = v > 0.03;
-      mesh.material.opacity = 0.12 + 0.5 * v;
+      current[key] += (target[key] - current[key]) * ease;
+      const amount = current[key];
+      if (doors[key]) doors[key].node.rotation.y = doors[key].swing * DOOR_OPEN * amount;
+      else lift.rotation.x = LIFT_OPEN * amount;
     }
     model.updateWorldMatrix(true, true);
-    for (const key of keys) panels[key].pin.getWorldPosition(anchors[key]);
+    for (const key of keys) pins[key].getWorldPosition(anchors[key]);
     lockPin.getWorldPosition(anchors.lock);
   }
 
+  update(0);
   return { root: model, anchors, setState, update };
 }
 
@@ -601,7 +485,7 @@ export function createJeep(options = {}) {
     update(dt) { active.update(dt); },
   };
 
-  api.ready = loadScannedJeep(options).then((real) => {
+  api.ready = loadPreparedJeep(options).then((real) => {
     holder.remove(standin.root);
     disposeTree(standin.root);
     holder.add(real.root);

@@ -5,6 +5,6 @@ export default defineConfig({
     // Keep the Jeep model inside the JS bundle so the encrypted page can
     // decrypt it with the rest of the screen, instead of fetching it raw.
     assetsInlineLimit: 3 * 1024 * 1024,
-    chunkSizeWarningLimit: 3200,
+    chunkSizeWarningLimit: 5000,
   },
 });
