@@ -125,7 +125,7 @@ body { user-select: none; }
 .fuel.low #fuelPct { border-color: var(--bad); color: var(--bad); }
 .fuel.low .fuel-bar i { background: var(--bad); }
 #fuelPct { font-size: 32px; font-weight: 750; font-variant-numeric: tabular-nums; letter-spacing: -0.03em; min-width: 4.2ch; }
-.top-item { display: flex; align-items: center; }
+.top-item { display: flex; align-items: center; margin-left: 10px; }
 .top-item svg { width: 32px; height: 32px; }
 .clock {
   font-size: 32px;
@@ -179,7 +179,7 @@ html.dark .callout small, body.dark .callout small { color: var(--warn); }
   display: flex;
   justify-content: space-between;
   align-items: baseline;
-  gap: 4px;
+  gap: 12px;
   padding: 2px 2px 0;
 }
 .tcase span {
