@@ -80,7 +80,6 @@ const ICONS = {
   lowFuel: '<path d="M6 19V6h8v13"/><path d="M14 9h2.2L18 11.2V17h-4"/><path d="M7.5 19h6"/>',
   lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
   unlock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 7.5-2"/>',
-  moon: '<path d="M16.2 3.2a7.6 7.6 0 1 0 4.4 13.2A6.4 6.4 0 0 1 16.2 3.2z"/>',
 };
 const svg = (name) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>`;
 
@@ -554,7 +553,7 @@ function renderDayNight(next) {
   const icon = document.createElement('span');
   icon.className = 'daynight-icon';
   icon.innerHTML = night
-    ? svg('moon')
+    ? `<svg viewBox="0 0 24 24"><path fill="#FFD23F" d="M16.2 3.2a7.6 7.6 0 1 0 4.4 13.2A6.4 6.4 0 0 1 16.2 3.2z"/></svg>`
     : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="4.2" fill="currentColor" stroke="none"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M19.1 4.9l-1.8 1.8M6.7 17.3l-1.8 1.8"/></svg>`;
   el.append(icon);
   if (modeLabel) {
@@ -613,10 +612,6 @@ function render(next) {
 function updateClock() {
   const d = new Date();
   const m = String(d.getMinutes()).padStart(2, '0');
-  if (getLanguage() === 'es') {
-    $('clock').textContent = `${String(d.getHours()).padStart(2, '0')}:${m}`;
-    return;
-  }
   const h = d.getHours() % 12 || 12;
   $('clock').textContent = `${h}:${m} ${d.getHours() >= 12 ? t('clock.pm') : t('clock.am')}`;
 }
