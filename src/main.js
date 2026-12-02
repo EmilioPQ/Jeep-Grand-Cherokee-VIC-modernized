@@ -153,8 +153,7 @@ controls.maxPolarAngle = THREE.MathUtils.degToRad(88);
 controls.autoRotate = false;
 controls.enableKeys = false;
 
-const hemi = new THREE.HemisphereLight(0xffffff, 0xb8bcc4, 1.25);
-scene.add(hemi);
+scene.add(new THREE.HemisphereLight(0xffffff, 0xb8bcc4, 1.25));
 const sun = new THREE.DirectionalLight(0xffffff, 1.9);
 sun.position.set(4, 7, -5);
 scene.add(sun);
@@ -173,30 +172,6 @@ const shadow = new THREE.Mesh(
 shadow.rotation.x = -Math.PI / 2;
 shadow.position.y = 0.005;
 scene.add(shadow);
-
-function applySceneLighting(night) {
-  if (night) {
-    hemi.color.setHex(0xffe2c4);
-    hemi.groundColor.setHex(0x2a2218);
-    hemi.intensity = 0.38;
-    sun.color.setHex(0xffc98a);
-    sun.intensity = 0.45;
-    fill.color.setHex(0xffb48a);
-    fill.intensity = 0.14;
-    renderer.toneMappingExposure = 0.78;
-    shadow.material.opacity = 0.55;
-  } else {
-    hemi.color.setHex(0xffffff);
-    hemi.groundColor.setHex(0xb8bcc4);
-    hemi.intensity = 1.25;
-    sun.color.setHex(0xffffff);
-    sun.intensity = 1.9;
-    fill.color.setHex(0xdbe6ff);
-    fill.intensity = 0.6;
-    renderer.toneMappingExposure = 1.05;
-    shadow.material.opacity = 1;
-  }
-}
 
 function radialTexture() {
   const c = document.createElement('canvas');
@@ -572,7 +547,6 @@ function renderDayNight(next) {
   document.body.classList.toggle('night', night);
   document.documentElement.classList.toggle('dark', night);
   document.body.classList.toggle('dark', night);
-  applySceneLighting(night);
   const el = $('daynight');
   const modeLabel = dayNight === 'auto' ? '' : t(`daynight.${dayNight}`);
   const autoLabel = dayNight === 'auto' ? t('daynight.auto') : '';
