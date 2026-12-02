@@ -43,48 +43,43 @@ export const defaultState = {
   avgMpg: 18.4,
   instMpg: 15.6,
   elapsedSec: 5025,
+  language: 'en',
 };
 
 export const gears = ['P', 'R', 'N', 'D', '2', '1'];
 
-export const doorLabels = {
-  fl: 'Driver door',
-  fr: 'Passenger door',
-  rl: 'Rear left door',
-  rr: 'Rear right door',
-  liftgate: 'Liftgate',
-};
+export const doorKeys = ['fl', 'fr', 'rl', 'rr', 'liftgate'];
 
 const POINTS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 
 const WARNING_MESSAGES = [
-  ['airbag', 'red', 'Airbag'],
-  ['brake', 'red', 'Brake'],
-  ['checkGauges', 'red', 'Check gauges'],
-  ['seatbelt', 'red', 'Seat belt'],
-  ['service4wd', 'yellow', 'Service 4WD'],
-  ['engine', 'yellow', 'Check engine'],
-  ['oil', 'yellow', 'Oil pressure'],
-  ['oilLevel', 'yellow', 'Check oil level'],
-  ['coolant', 'yellow', 'Coolant'],
-  ['coolantLevel', 'yellow', 'Coolant level low'],
-  ['checkBattery', 'yellow', 'Check battery'],
-  ['lowFuel', 'yellow', 'Low fuel'],
-  ['abs', 'yellow', 'ABS'],
-  ['washer', 'amber', 'Washer level low'],
-  ['washerSensor', 'amber', 'Washer sensor'],
-  ['coolantSensor', 'amber', 'Coolant sensor'],
-  ['brakeLamp', 'amber', 'Brake lamp'],
-  ['rearLamp', 'amber', 'Rear lamp failure'],
-  ['turnSignal', 'amber', 'Turn signal on'],
+  ['airbag', 'red'],
+  ['brake', 'red'],
+  ['checkGauges', 'red'],
+  ['seatbelt', 'red'],
+  ['service4wd', 'yellow'],
+  ['engine', 'yellow'],
+  ['oil', 'yellow'],
+  ['oilLevel', 'yellow'],
+  ['coolant', 'yellow'],
+  ['coolantLevel', 'yellow'],
+  ['checkBattery', 'yellow'],
+  ['lowFuel', 'yellow'],
+  ['abs', 'yellow'],
+  ['washer', 'amber'],
+  ['washerSensor', 'amber'],
+  ['coolantSensor', 'amber'],
+  ['brakeLamp', 'amber'],
+  ['rearLamp', 'amber'],
+  ['turnSignal', 'amber'],
 ];
 
 export const transferModes = [
-  { id: '2WD', label: '2WD', color: 'green', name: '2WD' },
-  { id: '4PT', label: '4PT', color: 'yellow', name: '4WD part-time' },
-  { id: '4Hi', label: '4HI', color: 'green', name: '4WD high' },
-  { id: 'N', label: 'N', color: 'yellow', name: 'Neutral' },
-  { id: '4Lo', label: '4LO', color: 'yellow', name: '4Lo' },
+  { id: '2WD', label: '2WD', color: 'green' },
+  { id: '4PT', label: '4PT', color: 'yellow' },
+  { id: '4Hi', label: '4HI', color: 'green' },
+  { id: 'N', label: 'N', color: 'yellow' },
+  { id: '4Lo', label: '4LO', color: 'yellow' },
 ];
 
 export function mergeState(target, patch) {
@@ -110,7 +105,7 @@ export function formatHeading(state) {
 export function formatTemp(value) {
   const n = Number(value);
   if (!Number.isFinite(n)) return '—';
-  return `${Math.round(n)}°F`;
+  return String(Math.round(n));
 }
 
 export function formatMpg(value) {
@@ -135,19 +130,21 @@ export function formatElapsed(seconds) {
 
 export function selectMessages(state) {
   const messages = [];
-  for (const [key, level, text] of WARNING_MESSAGES) {
-    if (state.warnings[key]) messages.push({ level, text });
+  for (const [key, level] of WARNING_MESSAGES) {
+    if (state.warnings[key]) messages.push({ level, key: `warn.${key}` });
   }
-  for (const [key, label] of Object.entries(doorLabels)) {
-    if (state.doors[key]) messages.push({ level: 'amber', text: `${label} ajar` });
+  for (const key of doorKeys) {
+    if (state.doors[key]) messages.push({ level: 'amber', key: `door.${key}` });
   }
   return messages;
 }
 
 export function selectService(state) {
   const miles = Number(state.serviceMiles);
-  if (!Number.isFinite(miles) || miles <= 0) return { level: 'red', label: 'Service', value: 'Due', unit: '' };
-  return { level: 'info', label: 'Service in', value: formatMiles(miles), unit: 'mi' };
+  if (!Number.isFinite(miles) || miles <= 0) {
+    return { level: 'red', labelKey: 'service.overdue', valueKey: 'service.due', unitKey: '' };
+  }
+  return { level: 'info', labelKey: 'service.in', value: formatMiles(miles), unitKey: 'unit.mi' };
 }
 
 function takeInput(message) {
@@ -208,8 +205,12 @@ export function createVehicleSource({ url, onInput } = {}) {
   function apply(patch) {
     if (!patch || typeof patch !== 'object') return;
     const previousGear = state.gear;
+    const previousLanguage = state.language;
     mergeState(state, patch);
     if (!gears.includes(state.gear)) state.gear = gears.includes(previousGear) ? previousGear : 'P';
+    if (state.language !== 'en' && state.language !== 'es') {
+      state.language = previousLanguage === 'es' ? 'es' : 'en';
+    }
     if (Object.prototype.hasOwnProperty.call(patch, 'elapsedSec')) {
       elapsedBase = Number(state.elapsedSec) || 0;
       startedAt = Date.now();

@@ -3,7 +3,7 @@
 // function, or send { "input": "<action>", "value": <number> } on the
 // vehicle WebSocket.
 
-export const INPUT_ACTIONS = ['next', 'prev', 'up', 'down', 'select', 'menu', 'brightness'];
+export const INPUT_ACTIONS = ['next', 'prev', 'up', 'down', 'select', 'menu', 'brightness', 'language', 'daynight'];
 
 const STEP = 0.08;
 

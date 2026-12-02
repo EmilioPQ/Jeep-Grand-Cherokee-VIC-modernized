@@ -2,8 +2,9 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { createJeep, resolveBodyColor } from './jeep.js';
 import { createDashInput } from './input.js';
+import { getLanguage, initLanguage, setLanguage, t } from './i18n.js';
 import {
-  doorLabels,
+  doorKeys,
   gears,
   transferModes,
   createVehicleSource,
@@ -19,18 +20,50 @@ import {
 const STAGE_W = 1920;
 const STAGE_H = 480;
 const params = new URLSearchParams(location.search);
-if (params.get('theme') === 'dark') {
-  document.documentElement.classList.add('dark');
-  document.body.classList.add('dark');
-}
 if (params.has('kiosk')) document.body.classList.add('kiosk');
 
+const DAYNIGHT_KEY = 'vic.dayNight';
+const DAYNIGHT_MODES = ['auto', 'day', 'night'];
+
+function storedDayNight() {
+  try {
+    const value = localStorage.getItem(DAYNIGHT_KEY);
+    if (DAYNIGHT_MODES.includes(value)) return value;
+  } catch { /* private mode */ }
+  return 'auto';
+}
+
+let dayNight = storedDayNight();
+
+function setDayNight(mode) {
+  if (!DAYNIGHT_MODES.includes(mode)) return;
+  dayNight = mode;
+  try { localStorage.setItem(DAYNIGHT_KEY, mode); } catch { /* private mode */ }
+}
+
+function cycleDayNight(value) {
+  if (DAYNIGHT_MODES.includes(value)) setDayNight(value);
+  else setDayNight(DAYNIGHT_MODES[(DAYNIGHT_MODES.indexOf(dayNight) + 1) % DAYNIGHT_MODES.length]);
+}
+
+function lightsOn(next) {
+  return !!(next.lights && (next.lights.head || next.lights.high));
+}
+
+function isNight(next) {
+  if (dayNight === 'night') return true;
+  if (dayNight === 'day') return false;
+  return lightsOn(next);
+}
+
 let dashInput;
+const initialLanguage = initLanguage(params);
 const source = createVehicleSource({
   url: params.get('ws') || '',
   onInput: (action, value) => dashInput?.dispatch(action, value),
 });
 const state = source.state;
+state.language = initialLanguage;
 
 const ICONS = {
   head: '<path d="M10 6c-4 0-6 3-6 6s2 6 6 6c2 0 3-1 3-3V9c0-2-1-3-3-3z"/><path d="M16 8h5M16 12h5M16 16h5"/>',
@@ -90,7 +123,7 @@ const tcaseEl = $('tcase');
 const tcaseNodes = transferModes.map((mode) => {
   const s = document.createElement('span');
   s.textContent = mode.label;
-  s.title = mode.name;
+  s.title = t(`tcase.${mode.id}`);
   s.dataset.id = mode.id;
   tcaseEl.appendChild(s);
   return s;
@@ -249,11 +282,11 @@ window.addEventListener('resize', fitStage);
 
 const calloutsEl = $('callouts');
 const calloutNodes = {};
-for (const key of Object.keys(doorLabels)) {
+for (const key of doorKeys) {
   const n = document.createElement('div');
   n.className = 'callout';
   n.style.display = 'none';
-  n.innerHTML = `<div class="plate"><small>Open</small><b>${doorLabels[key]}</b></div><div class="stem"></div>`;
+  n.innerHTML = '<div class="plate"><small></small><b></b></div><div class="stem"></div>';
   calloutsEl.appendChild(n);
   calloutNodes[key] = n;
 }
@@ -266,20 +299,20 @@ function renderMessages(list) {
   if (!list.length) {
     const n = document.createElement('div');
     n.className = 'msg ok';
-    n.textContent = 'No warnings';
+    n.textContent = t('none');
     messagesEl.appendChild(n);
     return;
   }
   for (const msg of list.slice(0, MAX_MESSAGES)) {
     const n = document.createElement('div');
     n.className = `msg ${msg.level}`;
-    n.textContent = msg.text;
+    n.textContent = t(msg.key);
     messagesEl.appendChild(n);
   }
   if (list.length > MAX_MESSAGES) {
     const n = document.createElement('div');
     n.className = 'msg more';
-    n.textContent = `+${list.length - MAX_MESSAGES} more`;
+    n.textContent = t('more', { n: list.length - MAX_MESSAGES });
     messagesEl.appendChild(n);
   }
 }
@@ -290,24 +323,29 @@ function renderService(service) {
   el.replaceChildren();
   const k = document.createElement('span');
   k.className = 'k';
-  k.textContent = service.label;
+  k.textContent = t(service.labelKey);
   const b = document.createElement('b');
-  b.textContent = service.value;
+  b.textContent = service.valueKey ? t(service.valueKey) : service.value;
   el.append(k, b);
-  if (service.unit) {
+  if (service.unitKey) {
     const u = document.createElement('span');
     u.className = 'u';
-    u.textContent = service.unit;
+    u.textContent = t(service.unitKey);
     b.append(u);
   }
 }
 
 const TRIP_PAGES = [
-  { id: 'compass', label: 'Compass' },
-  { id: 'economy', label: 'Fuel economy' },
-  { id: 'range', label: 'Miles to empty' },
-  { id: 'elapsed', label: 'Elapsed time' },
-  { id: 'summary', label: 'Trip' },
+  { id: 'compass' },
+  { id: 'economy' },
+  { id: 'range' },
+  { id: 'elapsed' },
+  { id: 'summary' },
+];
+const MENU_ITEMS = [
+  ...TRIP_PAGES,
+  { id: 'language', kind: 'language' },
+  { id: 'daynight', kind: 'daynight' },
 ];
 const TRIP_KEY = 'vic.tripPage';
 
@@ -343,7 +381,7 @@ function readout(value, label, alert) {
 function tripFields(next) {
   return {
     heading: formatHeading(next),
-    temp: formatTemp(next.outsideF),
+    temp: `${formatTemp(next.outsideF)}${t('unit.temp')}`,
     avg: formatMpg(next.avgMpg),
     inst: formatMpg(next.instMpg),
     range: formatMiles(next.range),
@@ -356,46 +394,68 @@ function fillTripPage(host, pageId, fields) {
   const page = document.createElement('div');
   if (pageId === 'compass') {
     page.className = 'trip-page dual';
-    page.append(readout(fields.heading, 'Compass'), readout(fields.temp, 'Outside'));
+    page.append(readout(fields.heading, t('trip.compass')), readout(fields.temp, t('trip.outside')));
   } else if (pageId === 'economy') {
     page.className = 'trip-page dual';
-    page.append(readout(fields.avg, 'Avg mpg'), readout(fields.inst, 'Instant mpg'));
+    page.append(readout(fields.avg, t('trip.avg')), readout(fields.inst, t('trip.instant')));
   } else if (pageId === 'range') {
     page.className = 'trip-page hero';
-    page.append(readout(fields.range, 'Miles to empty', fields.rangeAlert));
+    page.append(readout(fields.range, t('trip.range'), fields.rangeAlert));
   } else if (pageId === 'elapsed') {
     page.className = 'trip-page hero';
-    page.append(readout(fields.elapsed, 'Elapsed'));
+    page.append(readout(fields.elapsed, t('trip.elapsed')));
   } else {
     page.className = 'trip-page summary';
     page.append(
-      readout(fields.heading, 'Compass'),
-      readout(fields.temp, 'Outside'),
-      readout(fields.avg, 'Avg mpg'),
-      readout(fields.inst, 'Instant'),
-      readout(fields.range, 'To empty', fields.rangeAlert),
-      readout(fields.elapsed, 'Elapsed'),
+      readout(fields.heading, t('trip.compass')),
+      readout(fields.temp, t('trip.outside')),
+      readout(fields.avg, t('trip.avg')),
+      readout(fields.inst, t('trip.instantShort')),
+      readout(fields.range, t('trip.toEmpty'), fields.rangeAlert),
+      readout(fields.elapsed, t('trip.elapsed')),
     );
   }
   host.replaceChildren(page);
+}
+
+function menuItemLabel(item) {
+  if (item.kind === 'language') return t('menu.language');
+  if (item.kind === 'daynight') return t('menu.daynight');
+  return t(`menu.${item.id}`);
+}
+
+function menuItemValue(item) {
+  if (item.kind === 'language') return t(`lang.${getLanguage()}`);
+  if (item.kind === 'daynight') return t(`daynight.${dayNight}`);
+  return '';
 }
 
 function fillTripMenu(host) {
   const menu = document.createElement('div');
   menu.className = 'trip-menu';
   menu.setAttribute('role', 'listbox');
-  menu.setAttribute('aria-label', 'Trip pages');
+  menu.setAttribute('aria-label', t('aria.menu'));
   const k = document.createElement('div');
   k.className = 'k';
-  k.textContent = 'Trip';
+  k.textContent = t('menu.title');
   menu.append(k);
-  TRIP_PAGES.forEach((page, index) => {
-    const item = document.createElement('div');
-    item.className = `trip-item${index === tripCursor ? ' on' : ''}`;
-    item.setAttribute('role', 'option');
-    item.setAttribute('aria-selected', index === tripCursor ? 'true' : 'false');
-    item.textContent = page.label;
-    menu.append(item);
+  MENU_ITEMS.forEach((item, index) => {
+    const row = document.createElement('div');
+    row.className = `trip-item${index === tripCursor ? ' on' : ''}`;
+    row.setAttribute('role', 'option');
+    row.setAttribute('aria-selected', index === tripCursor ? 'true' : 'false');
+    const label = document.createElement('span');
+    label.className = 'trip-item-label';
+    label.textContent = menuItemLabel(item);
+    row.append(label);
+    const value = menuItemValue(item);
+    if (value) {
+      const extra = document.createElement('span');
+      extra.className = 'trip-item-value';
+      extra.textContent = value;
+      row.append(extra);
+    }
+    menu.append(row);
   });
   host.replaceChildren(menu);
 }
@@ -411,17 +471,19 @@ function renderTrip(next) {
   TRIP_PAGES.forEach((page, index) => {
     const dot = document.createElement('i');
     if (index === shown) dot.className = 'on';
-    dot.title = page.label;
+    dot.title = t(`menu.${page.id}`);
     dots.append(dot);
   });
-  $('trip').setAttribute('aria-label', tripMenu ? 'Trip menu' : TRIP_PAGES[tripPage].label);
+  const current = MENU_ITEMS[tripMenu ? tripCursor : tripPage];
+  $('trip').setAttribute('aria-label', tripMenu ? t('aria.menu') : menuItemLabel(current));
 }
 
-function onDashAction(action) {
-  const count = TRIP_PAGES.length;
+function onDashAction(action, value) {
+  const pageCount = TRIP_PAGES.length;
+  const menuCount = MENU_ITEMS.length;
   if (action === 'next' || action === 'prev') {
     const step = action === 'next' ? 1 : -1;
-    tripPage = (tripPage + step + count) % count;
+    tripPage = (tripPage + step + pageCount) % pageCount;
     tripCursor = tripPage;
     rememberTripPage();
   } else if (action === 'up' || action === 'down') {
@@ -430,17 +492,33 @@ function onDashAction(action) {
       tripCursor = tripPage;
     }
     const step = action === 'down' ? 1 : -1;
-    tripCursor = (tripCursor + step + count) % count;
+    tripCursor = (tripCursor + step + menuCount) % menuCount;
   } else if (action === 'select') {
     if (!tripMenu) return;
-    tripPage = tripCursor;
+    const item = MENU_ITEMS[tripCursor];
+    if (item.kind === 'language') {
+      source.apply({ language: state.language === 'es' ? 'en' : 'es' });
+      return;
+    }
+    if (item.kind === 'daynight') {
+      cycleDayNight();
+      render(state);
+      return;
+    }
+    tripPage = TRIP_PAGES.findIndex((page) => page.id === item.id);
     tripMenu = false;
     rememberTripPage();
   } else if (action === 'menu') {
     tripMenu = !tripMenu;
     tripCursor = tripPage;
+  } else if (action === 'language') {
+    const next = value === 'en' || value === 'es' ? value : (state.language === 'es' ? 'en' : 'es');
+    source.apply({ language: next });
+    return;
+  } else if (action === 'daynight') {
+    cycleDayNight(value);
   }
-  renderTrip(state);
+  render(state);
 }
 
 function applyBrightness(value) {
@@ -454,7 +532,59 @@ function applyBrightness(value) {
   stage.style.setProperty('--screen-brightness', String(value));
 }
 
+function renderCallouts() {
+  for (const key of doorKeys) {
+    const plate = calloutNodes[key].querySelector('.plate');
+    plate.querySelector('small').textContent = t('callout.open');
+    plate.querySelector('b').textContent = t(`callout.${key}`);
+  }
+}
+
+function renderDayNight(next) {
+  const night = isNight(next);
+  document.documentElement.classList.toggle('night', night);
+  document.body.classList.toggle('night', night);
+  document.documentElement.classList.toggle('dark', night);
+  document.body.classList.toggle('dark', night);
+  const el = $('daynight');
+  const modeLabel = dayNight === 'auto' ? '' : t(`daynight.${dayNight}`);
+  const autoLabel = dayNight === 'auto' ? t('daynight.auto') : '';
+  el.replaceChildren();
+  const icon = document.createElement('span');
+  icon.className = 'daynight-icon';
+  icon.innerHTML = night
+    ? `<svg viewBox="0 0 24 24"><path fill="#FFD23F" d="M16.2 3.2a7.6 7.6 0 1 0 4.4 13.2A6.4 6.4 0 0 1 16.2 3.2z"/></svg>`
+    : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="4.2" fill="currentColor" stroke="none"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M19.1 4.9l-1.8 1.8M6.7 17.3l-1.8 1.8"/></svg>`;
+  el.append(icon);
+  if (modeLabel) {
+    const b = document.createElement('b');
+    b.textContent = modeLabel;
+    el.append(b);
+  }
+  if (autoLabel) {
+    const small = document.createElement('small');
+    small.textContent = autoLabel;
+    el.append(small);
+  }
+  el.title = t('menu.daynight');
+  el.setAttribute('aria-label', `${t('menu.daynight')}: ${t(`daynight.${dayNight}`)}`);
+}
+
+function renderChrome(next) {
+  if (next.language !== getLanguage()) setLanguage(next.language);
+  document.querySelector('.fuel-label').textContent = t('fuel');
+  $('vic').setAttribute('aria-label', t('aria.vic'));
+  $('tcase').setAttribute('aria-label', t('aria.tcase'));
+  tcaseNodes.forEach((node) => {
+    node.title = t(`tcase.${node.dataset.id}`);
+  });
+  renderCallouts();
+  renderDayNight(next);
+  updateClock();
+}
+
 function render(next) {
+  renderChrome(next);
   gearNodes.forEach((n) => {
     const on = n.textContent === next.gear;
     const color = GEAR_COLOR[n.textContent] || '';
@@ -481,9 +611,9 @@ function render(next) {
 
 function updateClock() {
   const d = new Date();
-  let h = d.getHours() % 12 || 12;
   const m = String(d.getMinutes()).padStart(2, '0');
-  $('clock').textContent = `${h}:${m} ${d.getHours() >= 12 ? 'PM' : 'AM'}`;
+  const h = d.getHours() % 12 || 12;
+  $('clock').textContent = `${h}:${m} ${d.getHours() >= 12 ? t('clock.pm') : t('clock.am')}`;
 }
 setInterval(updateClock, 1000);
 updateClock();
@@ -531,7 +661,7 @@ function buildDebug() {
     });
     host.appendChild(fs);
   };
-  group('Doors', Object.keys(doorLabels).map((k) => [doorLabels[k], () => state.doors[k], (v) => { state.doors[k] = v; }]));
+  group('Doors', doorKeys.map((k) => [t(`callout.${k}`), () => state.doors[k], (v) => { state.doors[k] = v; }]));
   group('Lights', [['Headlights', () => state.lights.head, (v) => { state.lights.head = v; }], ['High beams', () => state.lights.high, (v) => { state.lights.high = v; }], ['Fog', () => state.lights.fog, (v) => { state.lights.fog = v; }]]);
   group('Warnings', Object.keys(state.warnings).map((k) => [k, () => state.warnings[k], (v) => { state.warnings[k] = v; }]));
   group('Vehicle', [['Locked', () => state.locked, (v) => { state.locked = v; }]]);
@@ -552,7 +682,7 @@ function buildDebug() {
 
 dashInput = createDashInput((action, value) => {
   if (action === 'brightness') applyBrightness(value);
-  else onDashAction(action);
+  else onDashAction(action, value);
 });
 
 window.dashInput = dashInput;
@@ -564,7 +694,9 @@ window.vic = {
   ready: jeep.ready,
   get tripPage() { return TRIP_PAGES[tripPage].id; },
   get tripMenu() { return tripMenu; },
-  get tripCursor() { return TRIP_PAGES[tripCursor].id; },
+  get tripCursor() { return MENU_ITEMS[tripCursor].id; },
+  get dayNight() { return dayNight; },
+  get language() { return getLanguage(); },
 };
 
 source.subscribe(() => render(state));
