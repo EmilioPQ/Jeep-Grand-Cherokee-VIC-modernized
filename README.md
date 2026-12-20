@@ -17,9 +17,31 @@ Open the address it prints, usually `http://localhost:5173`. The controls under 
 
 Add `?theme=dark` for a dark screen, or `?color=#2f4f3a` to change the paint. On a 1920×480 display the stage fills the glass with no page scroll. Other window sizes scale that same stage to fit. `?kiosk` hides the simulated-data controls. `?ws=ws://HOST:8765` applies JSON messages of the same shape.
 
+## Touch
+
+Touch is the main control on the 1920×480 bar. Tap the trip panel to go to the next page, or swipe left and right to change pages. The dots follow the page. Tap the sun or moon to cycle AUTO, day, and night. The menu button opens large tap targets for the trip pages, Language / Idioma, and Day/Night. Close that menu with the X or a tap outside it. It also closes after 8 seconds with no touch.
+
+Physical buttons are an optional backup. They use the same actions as touch. A GPIO or Arduino bridge can call `window.dashInput.dispatch(action, value)` or send the action on the vehicle socket. The keyboard mappings below are only for development. The last page is kept in `localStorage` under `vic.tripPage`.
+
+## Chromium kiosk on the Pi
+
+Run Chromium fullscreen on the 1920×480 touch bar, for example:
+
+```
+chromium-browser --kiosk --noerrdialogs --disable-pinch --overscroll-history-navigation=0 --app='http://127.0.0.1:4173/?kiosk'
+```
+
+`--disable-pinch` stops pinch zoom. The page also sets `touch-action` and `user-scalable=no`. If the USB touch panel is not seen, check `libinput list-devices` or `xinput list`. If a tap lands in the wrong place, calibrate that device. With X11, `xinput_calibrator` can write a calibration matrix. To apply one by hand:
+
+```
+xinput set-prop "DEVICE NAME" "Coordinate Transformation Matrix" 1 0 0 0 1 0 0 0 1
+```
+
+If the picture is rotated, rotate the display and give the touch device the matching matrix so a tap on the glass matches the pixel under the finger. On Wayland, use the compositor's touch calibration or output transform for the same pairing. The bar is meant to stay landscape, 1920×480.
+
 ## Buttons
 
-The trip screen is meant for physical buttons and a brightness slider. `src/input.js` turns those into logical actions. The keyboard below is only for testing. A GPIO or Arduino bridge should call `window.dashInput.dispatch(action, value)` or send the same action on the vehicle socket. The last page is kept in `localStorage` under `vic.tripPage`.
+These actions are the shared path for touch, the optional button backup, and development keys.
 
 | Action | Keyboard | Effect |
 | --- | --- | --- |
@@ -37,7 +59,7 @@ window.dashInput.dispatch('menu')
 window.dashInput.dispatch('brightness', 0.6)
 ```
 
-On the same WebSocket as the vehicle snapshot:
+On the same WebSocket as the vehicle snapshot, the optional button backup can send:
 
 ```json
 { "input": "next" }

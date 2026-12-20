@@ -77,6 +77,8 @@ const STRINGS = {
     'aria.tcase': 'Transfer case',
     'aria.trip': 'Trip computer',
     'aria.menu': 'Trip pages',
+    'aria.menuBtn': 'Menu',
+    'menu.close': 'Close',
   },
   es: {
     'fuel': 'COMB.',
@@ -151,6 +153,8 @@ const STRINGS = {
     'aria.tcase': 'Caja de transferencia',
     'aria.trip': 'Computadora de viaje',
     'aria.menu': 'Páginas de viaje',
+    'aria.menuBtn': 'Menú',
+    'menu.close': 'Cerrar',
   },
 };
 

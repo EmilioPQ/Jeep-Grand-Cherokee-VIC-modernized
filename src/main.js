@@ -463,19 +463,63 @@ function fillTripMenu(host) {
 function renderTrip(next) {
   const host = $('tripView');
   const fields = tripFields(next);
-  if (tripMenu) fillTripMenu(host);
-  else fillTripPage(host, TRIP_PAGES[tripPage].id, fields);
+  fillTripPage(host, TRIP_PAGES[tripPage].id, fields);
   const dots = $('tripDots');
   dots.replaceChildren();
-  const shown = tripMenu ? tripCursor : tripPage;
   TRIP_PAGES.forEach((page, index) => {
     const dot = document.createElement('i');
-    if (index === shown) dot.className = 'on';
+    if (index === tripPage) dot.className = 'on';
     dot.title = t(`menu.${page.id}`);
     dots.append(dot);
   });
-  const current = MENU_ITEMS[tripMenu ? tripCursor : tripPage];
-  $('trip').setAttribute('aria-label', tripMenu ? t('aria.menu') : menuItemLabel(current));
+  $('trip').setAttribute('aria-label', menuItemLabel(TRIP_PAGES[tripPage]));
+  syncMenuOverlay();
+}
+
+let menuIdleTimer = 0;
+let menuWasOpen = false;
+
+function bumpMenuIdle() {
+  clearTimeout(menuIdleTimer);
+  if (!tripMenu) return;
+  menuIdleTimer = setTimeout(() => {
+    if (tripMenu) dashInput.dispatch('menu');
+  }, 8000);
+}
+
+function syncMenuOverlay() {
+  const overlay = $('menuOverlay');
+  overlay.hidden = !tripMenu;
+  if (!tripMenu) {
+    menuWasOpen = false;
+    clearTimeout(menuIdleTimer);
+    return;
+  }
+  $('menuTitle').textContent = t('menu.title');
+  $('menuClose').setAttribute('aria-label', t('menu.close'));
+  $('menuBtn').setAttribute('aria-label', t('aria.menuBtn'));
+  const list = $('menuList');
+  list.replaceChildren();
+  MENU_ITEMS.forEach((item, index) => {
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = `menu-row${index === tripCursor ? ' on' : ''}`;
+    row.dataset.index = String(index);
+    const label = document.createElement('b');
+    label.textContent = menuItemLabel(item);
+    row.append(label);
+    const value = menuItemValue(item);
+    if (value) {
+      const extra = document.createElement('small');
+      extra.textContent = value;
+      row.append(extra);
+    }
+    list.append(row);
+  });
+  if (!menuWasOpen) {
+    menuWasOpen = true;
+    bumpMenuIdle();
+  }
 }
 
 function onDashAction(action, value) {
@@ -684,6 +728,113 @@ dashInput = createDashInput((action, value) => {
   if (action === 'brightness') applyBrightness(value);
   else onDashAction(action, value);
 });
+
+function stageScale() {
+  const stage = $('stage');
+  return stage.getBoundingClientRect().width / stage.offsetWidth || 1;
+}
+
+function bindPress(el) {
+  el.addEventListener('pointerdown', () => el.classList.add('pressed'));
+  const clear = () => el.classList.remove('pressed');
+  el.addEventListener('pointerup', clear);
+  el.addEventListener('pointercancel', clear);
+  el.addEventListener('pointerleave', clear);
+}
+
+function bindTap(el, onTap) {
+  let start = null;
+  bindPress(el);
+  el.addEventListener('pointerdown', (event) => {
+    if (event.button && event.button !== 0) return;
+    start = { id: event.pointerId, x: event.clientX, y: event.clientY };
+  });
+  el.addEventListener('pointerup', (event) => {
+    if (!start || event.pointerId !== start.id) return;
+    const scale = stageScale();
+    const dx = (event.clientX - start.x) / scale;
+    const dy = (event.clientY - start.y) / scale;
+    start = null;
+    if (Math.hypot(dx, dy) > 18) return;
+    onTap(event);
+  });
+  el.addEventListener('pointercancel', () => { start = null; });
+}
+
+function bindTripPanel() {
+  const trip = $('trip');
+  let start = null;
+  trip.addEventListener('pointerdown', (event) => {
+    if (tripMenu) return;
+    if (event.button && event.button !== 0) return;
+    if (event.target.closest('#menuBtn')) return;
+    start = { id: event.pointerId, x: event.clientX, y: event.clientY };
+    trip.classList.add('pressed');
+    trip.setPointerCapture(event.pointerId);
+  });
+  const finish = (event) => {
+    trip.classList.remove('pressed');
+    if (!start || event.pointerId !== start.id) return;
+    const scale = stageScale();
+    const dx = (event.clientX - start.x) / scale;
+    const dy = (event.clientY - start.y) / scale;
+    start = null;
+    if (tripMenu) return;
+    if (Math.hypot(dx, dy) <= 18) {
+      dashInput.dispatch('next');
+      return;
+    }
+    if (Math.abs(dx) >= 56 && Math.abs(dx) > Math.abs(dy) * 1.35) {
+      dashInput.dispatch(dx < 0 ? 'next' : 'prev');
+    }
+  };
+  trip.addEventListener('pointerup', finish);
+  trip.addEventListener('pointercancel', () => {
+    start = null;
+    trip.classList.remove('pressed');
+  });
+}
+
+function bindMenuOverlay() {
+  const overlay = $('menuOverlay');
+  overlay.addEventListener('pointerdown', () => bumpMenuIdle());
+  overlay.addEventListener('pointerup', (event) => {
+    if (event.target === overlay) dashInput.dispatch('menu');
+  });
+  $('menuClose').addEventListener('pointerup', (event) => {
+    event.stopPropagation();
+    dashInput.dispatch('menu');
+  });
+  let rowStart = null;
+  $('menuList').addEventListener('pointerdown', (event) => {
+    rowStart = { id: event.pointerId, x: event.clientX, y: event.clientY };
+  });
+  $('menuList').addEventListener('pointerup', (event) => {
+    const row = event.target.closest('.menu-row');
+    if (!row || !rowStart || event.pointerId !== rowStart.id) return;
+    const scale = stageScale();
+    const moved = Math.hypot(event.clientX - rowStart.x, event.clientY - rowStart.y) / scale;
+    rowStart = null;
+    if (moved > 18) return;
+    tripCursor = Number(row.dataset.index);
+    dashInput.dispatch('select');
+  });
+  bindPress($('menuClose'));
+  $('menuList').addEventListener('pointerdown', (event) => {
+    const row = event.target.closest('.menu-row');
+    if (row) row.classList.add('pressed');
+  });
+  $('menuList').addEventListener('pointerup', () => {
+    $('menuList').querySelectorAll('.pressed').forEach((row) => row.classList.remove('pressed'));
+  });
+}
+
+bindTap($('daynight'), () => dashInput.dispatch('daynight'));
+bindTap($('menuBtn'), () => dashInput.dispatch('menu'));
+bindTripPanel();
+bindMenuOverlay();
+document.addEventListener('contextmenu', (event) => event.preventDefault());
+document.addEventListener('gesturestart', (event) => event.preventDefault());
 
 window.dashInput = dashInput;
 window.vic = {
