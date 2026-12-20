@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
   <title>ZJ VIC</title>
   <script>
     (function () {
@@ -43,11 +43,22 @@
         </section>
 
         <section id="trip" aria-label="Trip computer">
+          <button type="button" id="menuBtn" class="menu-btn" aria-label="Menu">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 7h14M5 12h14M5 17h14"/></svg>
+          </button>
           <div id="tripView"></div>
           <div id="tripDots" class="trip-dots"></div>
         </section>
+        <div id="menuOverlay" class="menu-overlay" hidden>
+          <div class="menu-sheet" role="dialog" aria-modal="true">
+            <div class="menu-head">
+              <span id="menuTitle"></span>
+              <button type="button" id="menuClose" class="menu-close" aria-label="Close">×</button>
+            </div>
+            <div id="menuList" class="menu-list"></div>
+          </div>
+        </div>
       </div>
-    </div>
   </div>
 
   <section id="debug">
